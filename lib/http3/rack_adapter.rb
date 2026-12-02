@@ -46,9 +46,12 @@ module HTTP3
     end
 
     # Returns [response, fill]. remote is the client's address, an
-    # Addrinfo. CONNECT is answered with 501, and a request the Rack env
-    # cannot carry with 400, without calling the application;
-    # #take_refusals counts them. Raises whatever the application raises,
+    # Addrinfo. connection, if given, is the handle of the request's
+    # connection, an HTTP3::Connection, and becomes
+    # env["http3.connection"]; without it, the env has no such key.
+    # CONNECT is answered with 501, and a request the Rack env cannot carry
+    # with 400, without calling the application; #take_refusals counts
+    # them. Raises whatever the application raises,
     # and InvalidResponse for a response that cannot be sent; the Rack body
     # is closed in both cases.
     #
@@ -59,14 +62,14 @@ module HTTP3
     # fill returns nil, or an exception the body raised that did not abort
     # its stream, the body having ended or the server having given up on
     # it, for the caller to log.
-    def call(request, remote:)
+    def call(request, remote:, connection: nil)
       # The server cannot open a tunnel (RFC 9114 section 4.4), and a
       # CONNECT request has neither :scheme nor :path, so the env would be
       # made up. The Session leaves nghttp3's enable_connect_protocol off,
       # so nghttp3 refuses the :protocol of an extended CONNECT (RFC 9220).
       return [refuse(501), nil] if request.headers.assoc(":method")&.last == "CONNECT"
 
-      env = env_for(request, remote)
+      env = env_for(request, remote, connection)
     rescue BadRequest
       # Not logged: the client sent it, the server did not fail.
       [refuse(400), nil]
@@ -100,7 +103,7 @@ module HTTP3
     # already refused a request without :scheme, :path, or both :authority
     # and host (but CONNECT); the defaults are for calling the adapter
     # directly.
-    def env_for(request, remote)
+    def env_for(request, remote, connection)
       pseudo = {}
       fields = {}
       request.headers.each do |name, value|
@@ -145,6 +148,7 @@ module HTTP3
         "rack.input" => request.input,
         "rack.errors" => $stderr
       }
+      env["http3.connection"] = connection if connection
       fields.each do |name, values|
         next if name == "host"
         # "x_forwarded_for" would become HTTP_X_FORWARDED_FOR just like

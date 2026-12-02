@@ -21,6 +21,19 @@ class TestRackAdapter < Minitest::Test
     assert_equal "198.51.100.7", env["REMOTE_ADDR"]
   end
 
+  # The handle of the request's connection is env["http3.connection"], the
+  # object given itself.
+  def test_env_carries_the_connection
+    connection = HTTP3::Connection.new(qlog_path: nil, flush: -> {})
+    env = env_for([[":path", "/"], [":authority", "localhost"]], connection: connection)
+    assert_same connection, env["http3.connection"]
+  end
+
+  def test_env_without_a_connection_has_no_connection_key
+    _, env = exchange([[":path", "/"], [":authority", "localhost"]])
+    refute env.key?("http3.connection")
+  end
+
   # rack.input is the request's input itself, not a copy of it, and
   # Rack::Lint takes it.
   def test_rack_input_is_the_request_input
@@ -577,14 +590,14 @@ class TestRackAdapter < Minitest::Test
     [adapter.call(request(headers), remote: REMOTE).first, env]
   end
 
-  def env_for(headers, input: StringIO.new("".b))
+  def env_for(headers, input: StringIO.new("".b), connection: nil)
     env = nil
     adapter = new_adapter(lambda do |e|
       env = e
       [200, {}, []]
     end)
     headers = [[":path", "/"], [":authority", "localhost"], *headers] unless headers.assoc(":path")
-    adapter.call(request(headers, input: input), remote: REMOTE)
+    adapter.call(request(headers, input: input), remote: REMOTE, connection: connection)
     env
   end
 
