@@ -1,0 +1,57 @@
+module HTTP3
+  # One QUIC connection, as a Rack application sees it in
+  # env["http3.connection"]: the same object for every request of the
+  # connection, with the methods of raiha's raiha.connection. The Server
+  # makes it; a test of an application may make one with .new.
+  class Connection
+    # The QUIC versions as the quic gem names them, and as numbers.
+    QUIC_VERSIONS: Hash[Symbol, Integer]
+
+    type info = {
+      alpn: String?,
+      quic_version: Integer?,
+      cipher_suite: String?,
+      remote_address: String?
+    }
+
+    # What #info returns, read from a QUIC::Connection on the thread that
+    # drives it. :remote_address is "203.0.113.5:54321" or
+    # "[2001:db8::1]:54321", an IPv4-mapped address written as IPv4.
+    # :alpn, :quic_version and :cipher_suite are nil until settled, and
+    # :quic_version also for a version not in QUIC_VERSIONS. Frozen.
+    def self.info_from: (QUIC::Connection::Server | QUIC::Connection::Client quic_conn) -> info
+
+    # 32 random hex digits (128 bits), frozen; nothing that goes over the
+    # wire. Opaque.
+    attr_reader key: String
+
+    # The latest info the Server read, when it last handed a request of
+    # the connection to a worker; the last one after the connection closed.
+    # Frozen, every value nil until the Server first reads the connection.
+    attr_reader info: info
+
+    # flush writes out the connection's qlog, and returns once it is done.
+    def initialize: (qlog_path: String?, flush: ^() -> void) -> void
+
+    # The absolute path of the connection's qlog file; nil without one and
+    # once the connection has closed. Read up to the last "\n".
+    def qlog_path: () -> String?
+
+    # Writes out the connection's qlog so far, on the thread that drives the
+    # connection, and waits for it. Does nothing without a qlog or once the
+    # connection has closed.
+    def flush_qlog: () -> nil
+
+    # Called by the Server, not the application.
+    def update_info: (info info) -> nil
+
+    # Called by the Server, not the application, once the connection has
+    # closed: #qlog_path becomes nil, #flush_qlog does nothing, and flush is
+    # let go of.
+    def mark_closed: () -> nil
+
+    # "#<HTTP3::Connection key=3f2a...>", " closed" added once closed; no qlog
+    # path or address.
+    def inspect: () -> String
+  end
+end

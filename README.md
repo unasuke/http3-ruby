@@ -185,6 +185,34 @@ run MyApp
 `qlog_dir:` writes `<qlog_dir>/<connection ID>.sqlog` for every connection,
 for tools such as [qvis](https://qvis.quictools.info/).
 
+### Rack env
+
+`env["http3.connection"]` is the request's connection, an
+`HTTP3::Connection`, the same object for every request of a connection:
+
+| Method | Returns |
+| --- | --- |
+| `key` | A random String of its own, 32 hex digits; nothing that goes over the wire |
+| `flush_qlog` | `nil`, once the connection's qlog so far is in its file; does nothing without a qlog, or once the connection has closed |
+| `qlog_path` | The absolute path of the connection's qlog file; `nil` without `qlog_dir:`, and once the connection has closed |
+| `info` | `{alpn:, quic_version:, cipher_suite:, remote_address:}`, such as `{alpn: "h3", quic_version: 1, cipher_suite: "TLS_AES_128_GCM_SHA256", remote_address: "203.0.113.5:54321"}`, read anew each time a request of the connection is handed to the application, so that requests under way at once all see the latest, and kept as it last was once the connection has closed; `remote_address` is the client's address on the connection's current path, which a client that moves changes |
+
+The qlog is written in whole records, but buffered, and the connection
+writes on while the application reads, so flush it first and keep what was
+read up to the last `"\n"`:
+
+```ruby
+connection = env["http3.connection"]
+connection.flush_qlog
+if (path = connection.qlog_path)
+  qlog = File.binread(path)
+  qlog = qlog[0, (qlog.rindex("\n") || -1) + 1] # whole records only
+end
+```
+
+Read it with `File.read` or the like, not `mmap`: a failed write can make the
+file shorter.
+
 ### Browsers
 
 Browsers find HTTP/3 through an `Alt-Svc` header on an HTTP/1.1 or HTTP/2

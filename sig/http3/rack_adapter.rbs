@@ -33,8 +33,9 @@ module HTTP3
     # Body::Stream whose read reads the request body, and ends when call
     # returns. fill returns nil, or an exception the body raised that did
     # not abort its stream, the body having ended or the server having
-    # given up on it, for the caller to log.
-    def call: (Request request, remote: Addrinfo) -> [Response, (^() -> Exception?)?]
+    # given up on it, for the caller to log. connection, if given, becomes
+    # env["http3.connection"]; without it, the env has no such key.
+    def call: (Request request, remote: Addrinfo, ?connection: Connection?) -> [Response, (^() -> Exception?)?]
 
     # The 400s and 501s #call answered since the last call, as
     # {status => count}; the count starts over.

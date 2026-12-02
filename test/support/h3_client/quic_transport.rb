@@ -163,6 +163,25 @@ module H3TestClient
       @streams.each_value { |stream| feed_stream(stream) }
     end
 
+    # The local port the client sends from.
+    def local_port
+      @sock.local_address.ip_port
+    end
+
+    # Go on over a new UDP socket, on a new local port, as a NAT that
+    # rebinds the client would: the client's own path does not change (its
+    # local address is 0.0.0.0:0), only the address the server sees.
+    # Returns the new local port.
+    def rebind
+      remote = @sock.remote_address
+      sock = UDPSocket.new(Socket::AF_INET)
+      sock.connect(remote.ip_address, remote.ip_port)
+      @quic.bind(sock)
+      @sock.close
+      @sock = sock
+      local_port
+    end
+
     def close
       @quic.close
     rescue QUIC::Error
