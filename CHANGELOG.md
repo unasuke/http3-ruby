@@ -1,8 +1,13 @@
 ## [Unreleased]
 
+### Added
+- `env["http3.connection"]`, an `HTTP3::Connection`, the handle of the request's connection, the same object for every request of a connection, with the methods of raiha's `raiha.connection`: `key`, 32 random hex digits, nothing that goes over the wire; `flush_qlog`, which has the connection's qlog so far written out by the thread that drives the connections, and waits for it; `qlog_path`, the absolute path of the connection's qlog file, `nil` without `qlog_dir`; and `info`, `{alpn:, quic_version:, cipher_suite:, remote_address:}`, read anew each time a request of the connection is handed to the application, `remote_address` being the client's address on the connection's current path, an IPv4-mapped one written as IPv4. Once the connection has closed, `qlog_path` is `nil`, `flush_qlog` does nothing, and the handle no longer holds the connection. `inspect` shows only the key. A `flush_qlog` under way when the server stops returns at once, without a time limit. ([#41](https://github.com/unasuke/http3-ruby/pull/41))
+- `HTTP3::RackAdapter#call` takes `connection:`, which becomes `env["http3.connection"]`. ([#41](https://github.com/unasuke/http3-ruby/pull/41))
+
 ### Changed
 - The quic gem 0.0.7 or later is required (was 0.0.6). ([#35](https://github.com/unasuke/http3-ruby/pull/35))
 - The gem no longer declares a minimum Ruby version (was `>= 3.3.0`). It is tested on Ruby 3.4 and 4.0. ([#35](https://github.com/unasuke/http3-ruby/pull/35))
+- The quic gem 0.0.8 or later is required (was 0.0.7). ([#41](https://github.com/unasuke/http3-ruby/pull/41))
 
 ### Fixed
 - Builds where there is no getrandom(2), taking the bytes for nghttp3's rand callback from arc4random_buf(3) instead, and no longer raises `NameError` where Ruby lacks `File::TMPFILE`, making the temporary file for a request body with a random name and unlinking it at once, as on a file system without O_TMPFILE. Both are so on OpenBSD. ([#37](https://github.com/unasuke/http3-ruby/pull/37))
