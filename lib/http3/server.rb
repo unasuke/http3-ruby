@@ -31,16 +31,76 @@ module HTTP3
   # threads (WorkerPool), and only there: its call, the each of its body
   # and the close of its body all run on the worker that took the request.
   # The workers hand their responses to that thread through a queue, and
-  # wake it through a pipe.
+  # wake it through a pipe; HTTP3::Connection#flush_qlog, called by the
+  # application, is handed to it the same way.
   class Server
     ALPN = ["h3"].freeze
 
     # A request handed to a worker. remote is the client's address, taken
     # when the request was handed out, for the log; pipe is the response's
     # Body::Pipe, once the worker has one; started is true once a worker
-    # has taken the job.
-    Job = Struct.new(:conn, :session, :request, :remote, :pipe, :started)
+    # has taken the job; connection is the HTTP3::Connection of conn.
+    Job = Struct.new(:conn, :session, :request, :remote, :pipe, :started, :connection)
     private_constant :Job
+
+    # Hands HTTP3::Connection#flush_qlog from the workers to the thread
+    # that drives the connections, which alone may touch them. A worker
+    # queues a request and waits; that thread writes out the qlogs at the
+    # end of a turn, and answers. Once stopped, the requests waiting are
+    # answered without a flush, and a request no longer waits at all.
+    class QlogFlushes
+      # wake wakes the thread that drives the connections.
+      def initialize(wake:)
+        @wake = wake
+        @requests = []
+        @lock = Thread::Mutex.new
+        @stopped = false
+      end
+
+      # On a worker: have conn's qlog written out, and wait for it. Returns
+      # nil, at once once stopped.
+      def request(conn)
+        reply = Thread::Queue.new
+        @lock.synchronize do
+          return nil if @stopped
+
+          @requests << [conn, reply]
+        end
+        @wake.call
+        reply.pop
+        nil
+      end
+
+      # On the thread that drives the connections: write out the qlogs
+      # asked for, and answer. A flush that raises leaves none of the
+      # requests taken waiting.
+      def serve
+        requests = @lock.synchronize { @requests.shift(@requests.size) }
+        while (conn, reply = requests.shift)
+          begin
+            conn.flush_qlog
+          ensure
+            reply << true
+          end
+        end
+        nil
+      ensure
+        requests&.each { |_, waiting| waiting << false }
+      end
+
+      # Answer the requests waiting without a flush; later ones return at
+      # once. Being under the same lock as #request, no request is left
+      # behind.
+      def stop
+        requests = @lock.synchronize do
+          @stopped = true
+          @requests.shift(@requests.size)
+        end
+        requests.each { |_, reply| reply << false }
+        nil
+      end
+    end
+    private_constant :QlogFlushes
 
     # What the signal handlers write to the self-pipe.
     SIGNALS = {"TERM" => "T", "INT" => "I", "HUP" => "H"}.freeze
@@ -161,6 +221,10 @@ module HTTP3
       )
       @sessions = {}
       @remotes = {}
+      # The HTTP3::Connection of each connection with a Session.
+      @connections = {}
+      @loop_thread = Thread.current
+      @qlog_flushes = QlogFlushes.new(wake: method(:wake))
       # The index in @sessions of the connection whose turn it is to hand a
       # request to the application (#next_request).
       @next_turn = 0
@@ -189,6 +253,7 @@ module HTTP3
       restore_traps(old_traps) if old_traps
       stop_workers if @pool && !@workers_stopped
       @sessions&.each_value { |session| release_session(session) }
+      @connections&.each_value(&:mark_closed)
       [@sock, sig_r, sig_w, @wake_r, @wake_w].each { |io| io.close if io && !io.closed? }
     end
 
@@ -217,6 +282,8 @@ module HTTP3
       @endpoint.handle_expiry if due?(@endpoint.expiry)
       flush
       reap
+      # Last, so that the qlogs have what this turn sent.
+      @qlog_flushes.serve
     end
 
     def finished?
@@ -271,8 +338,11 @@ module HTTP3
     end
 
     # Serve a new connection. One whose Session cannot be set up is logged
-    # and closed, and the loop goes on with the others.
+    # and closed, and the loop goes on with the others. Its HTTP3::Connection
+    # is made first, so that a connection with a Session always has one,
+    # which #dispatch takes for granted.
     def attach_session(conn, sender)
+      connection = Connection.new(qlog_path: conn.qlog_path, flush: qlog_flusher(conn))
       @sessions[conn] = Session.attach(
         conn, max_request_body: @max_request_body, max_field_section_size: @max_field_section_size,
         max_connection_request_buffer: @max_connection_request_buffer, shared_buffer: @request_buffer,
@@ -282,12 +352,27 @@ module HTTP3
         response_timeout: @response_timeout
       )
       @remotes[conn] = sender
+      @connections[conn] = connection
     rescue => e
       log(:error, "session_error", remote: format_remote(sender), **error_fields(e))
       begin
         conn.close(error_code: Nghttp3::H3_INTERNAL_ERROR)
       rescue QUIC::Error
         nil
+      end
+    end
+
+    # What writes out conn's qlog for its HTTP3::Connection: on this thread
+    # at once, which a request would leave waiting on itself, and from a
+    # worker through @qlog_flushes. A method of its own, so that the lambda
+    # holds conn and nothing else of the caller.
+    def qlog_flusher(conn)
+      lambda do
+        if Thread.current.equal?(@loop_thread)
+          conn.flush_qlog
+        else
+          @qlog_flushes.request(conn)
+        end
       end
     end
 
@@ -326,8 +411,12 @@ module HTTP3
 
     # A method of its own, so that each block posted has a job of its own:
     # a while loop's body shares its variables between rounds.
+    # The connection's info is read now, on this thread, for the
+    # application to find on its HTTP3::Connection.
     def dispatch(conn, request)
-      job = Job.new(conn, @sessions[conn], request, @remotes[conn], nil, false)
+      connection = @connections[conn]
+      connection.update_info(Connection.info_from(conn))
+      job = Job.new(conn, @sessions[conn], request, @remotes[conn], nil, false, connection)
       @jobs[job] = true
       @pool.post { work(job) }
     end
@@ -372,7 +461,7 @@ module HTTP3
     # The loop does the logging.
     def run_job(job)
       begin
-        response, fill = @adapter.call(job.request, remote: job.remote)
+        response, fill = @adapter.call(job.request, remote: job.remote, connection: job.connection)
       rescue Exception => e # rubocop:disable Lint/RescueException
         put_result(:error, job, e)
         return
@@ -571,6 +660,7 @@ module HTTP3
         session = @sessions.delete(conn)
         release_session(session) if session
         @remotes.delete(conn)
+        @connections.delete(conn)&.mark_closed
       end
     end
 
@@ -616,6 +706,9 @@ module HTTP3
         @jobs.each_key { |job| job.pipe&.cancel }
         @jobs.keys.reject(&:started)
       end
+      # Before the wait for the workers, so that none of them is still
+      # waiting on a flush the loop will no longer do.
+      @qlog_flushes.stop
       waiting.each { |job| end_job(job) }
       running = @pool.stop(1)
       until @results.empty?

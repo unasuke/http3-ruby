@@ -132,3 +132,74 @@ class TestConnectionHandle < Minitest::Test
     HTTP3::Connection.info_from(FakeQUIC.new(**values))
   end
 end
+
+# HTTP3::Server::QlogFlushes, which hands Connection#flush_qlog from the
+# workers to the thread that drives the connections, without a server.
+# wake tells the test that a request has been queued: it is called once
+# the request is.
+class TestQlogFlushes < Minitest::Test
+  QlogFlushes = HTTP3::Server.const_get(:QlogFlushes)
+
+  # A QUIC connection that counts its flushes.
+  class FakeConn
+    attr_reader :flushes
+
+    def initialize(fail: false)
+      @flushes = 0
+      @fail = fail
+    end
+
+    def flush_qlog
+      @flushes += 1
+      raise "the flush failed" if @fail
+    end
+  end
+
+  def setup
+    @woken = Thread::Queue.new
+    @flushes = QlogFlushes.new(wake: -> { @woken << true })
+  end
+
+  def test_serve_flushes_and_answers_the_request
+    conn = FakeConn.new
+    worker = Thread.new { @flushes.request(conn) }
+    @woken.pop
+    assert_nil @flushes.serve
+    assert worker.join(5), "the request did not return"
+    assert_nil worker.value
+    assert_equal 1, conn.flushes
+  end
+
+  # A request queued when the server stops is answered without a flush.
+  def test_stop_answers_a_queued_request
+    conn = FakeConn.new
+    worker = Thread.new { @flushes.request(conn) }
+    @woken.pop
+    assert_nil @flushes.stop
+    assert worker.join(5), "the request did not return"
+    assert_nil worker.value
+    assert_equal 0, conn.flushes
+  end
+
+  # Once stopped, a request is not queued, and returns at once.
+  def test_request_after_stop_returns_at_once
+    @flushes.stop
+    conn = FakeConn.new
+    assert_nil @flushes.request(conn)
+    assert_empty @woken
+    assert_nil @flushes.serve
+    assert_equal 0, conn.flushes
+  end
+
+  # A flush that raises leaves no request waiting: its own and those after
+  # it are answered.
+  def test_serve_answers_every_request_when_a_flush_raises
+    failing = FakeConn.new(fail: true)
+    other = FakeConn.new
+    workers = [failing, other].map do |conn|
+      Thread.new { @flushes.request(conn) }.tap { @woken.pop }
+    end
+    assert_raises(RuntimeError) { @flushes.serve }
+    workers.each { |worker| assert worker.join(5), "a request did not return" }
+  end
+end
