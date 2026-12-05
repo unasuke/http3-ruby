@@ -11,8 +11,13 @@ All of them use `server.rb`, which serves a directory with `Rack::Files`:
 ```sh
 bundle exec rake compile
 bundle exec ruby test/interop/server.rb --root public --bind 127.0.0.1:4433 \
-  --certificate cert.pem --private-key key.pem [--qlog-dir qlog]
+  --certificate cert.pem --private-key key.pem [--qlog-dir qlog] \
+  [--quic-versions v1]
 ```
+
+`--quic-versions` lists the QUIC versions the server takes, in order of
+preference; without it, the quic gem's default, v2 then v1, moves a client
+that offers v2 to v2.
 
 A certificate for 127.0.0.1 and localhost:
 
@@ -168,7 +173,8 @@ and up to 0.05.
 runs the server role against other implementations' clients. `Dockerfile`
 builds the endpoint and `run_endpoint.sh` implements the `http3` test case;
 every other case uses the hq-interop ALPN, which HTTP3::Server does not
-speak, so it exits 127 (unsupported).
+speak, so it exits 127 (unsupported). It serves QUIC v1 alone, since the
+runner fails every case but `v2` when a packet has another version.
 
 `run_interop_runner.sh` runs the runner on `quic-interop-runner.yml`, the
 runner's compose with a stand-in for its ns-3 network simulator, which

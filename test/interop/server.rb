@@ -5,7 +5,8 @@
 #
 #   bundle exec ruby test/interop/server.rb --root DIR --bind 127.0.0.1:4433 \
 #     --certificate cert.pem --private-key key.pem [--qlog-dir DIR] \
-#     [--request-timeout SECONDS] [--response-timeout SECONDS]
+#     [--request-timeout SECONDS] [--response-timeout SECONDS] \
+#     [--quic-versions v1[,v2]]
 
 $LOAD_PATH.unshift File.expand_path("../../lib", __dir__)
 require "http3"
@@ -25,11 +26,20 @@ OptionParser.new do |opts|
   opts.on("--response-timeout SECONDS", Float, "Abort a response stalled on its client this long (10)") do |v|
     options[:response_timeout] = v
   end
+  opts.on("--quic-versions LIST", Array, "QUIC versions in order of preference (v2,v1)") do |v|
+    options[:quic_versions] = v.map(&:to_sym)
+  end
 end.parse!
 missing = %i[root certificate private_key].reject { |key| options[key] }
 abort "missing: #{missing.map { |key| "--#{key.to_s.tr("_", "-")}" }.join(", ")}" unless missing.empty?
 
+settings = QUIC::Settings.default
+if (versions = options[:quic_versions])
+  settings = settings.with(preferred_versions: versions, available_versions: versions)
+end
+
 server = HTTP3::Server.new(
+  settings: settings,
   app: Rack::Files.new(options[:root]),
   bind: options[:bind],
   certificate_path: options[:certificate],
