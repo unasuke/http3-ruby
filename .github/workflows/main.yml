@@ -30,10 +30,13 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      # nghttp3, downloaded and installed by extconf.rb into ports/, which
+      # rake clobber leaves alone. It does not depend on the Ruby version,
+      # so the matrix shares one cache.
       - name: Cache vendored ports
         uses: actions/cache@v6.1.0
         with:
-          path: tmp
-          key: ports-${{ runner.os }}-ruby-${{ matrix.ruby }}-nghttp3-1.19.0-${{ hashFiles('ext/http3/extconf.rb') }}
+          path: ports
+          key: ports-${{ runner.os }}-nghttp3-1.19.0-${{ hashFiles('ext/http3/extconf.rb') }}
       - name: Run the default task
         run: bundle exec rake
