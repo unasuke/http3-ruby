@@ -1,0 +1,24 @@
+# The build context of test/interop/Dockerfile: what a fresh checkout has,
+# as in CI. Leaves out what git ignores, the host's build and Bundler
+# settings, and the local files that may be large (temp/ can hold VM
+# disks). .git stays: the gemspec lists the files with git ls-files.
+.bundle/
+.claude/
+.ruby-lsp/
+.ruby-version
+.workshop/
+.workshop.lock
+.yardoc
+_yardoc/
+coverage/
+doc/
+pkg/
+rfcs/
+spec/reports/
+temp/
+tmp/
+**/*.bundle
+**/*.so
+**/*.o
+**/*.a
+**/mkmf.log

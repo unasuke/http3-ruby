@@ -14,10 +14,10 @@ RUN apt-get update \
 COPY --from=endpoint /setup.sh /wait-for-it.sh /
 
 WORKDIR /http3
+# .dockerignore keeps the host's Bundler settings (a local.quic override,
+# say), build and local files out of the context.
 COPY . .
-# The context may hold the host's Bundler settings (a local.quic override,
-# say) and build; neither belongs in the image.
-RUN rm -rf .bundle && bundle install && bundle exec rake clobber compile
+RUN bundle install && bundle exec rake compile
 
 COPY test/interop/run_endpoint.sh /run_endpoint.sh
 RUN chmod +x /run_endpoint.sh
