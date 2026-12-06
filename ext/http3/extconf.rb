@@ -11,7 +11,16 @@ require "mini_portile2"
 NGHTTP3_VERSION = "1.19.0"
 NGHTTP3_SHA256 = "0dc9a55d38ca04c282524bfecdc5e31d393a4bb430200263dd06a87801a150af"
 
+# mini_portile2 downloads and installs into ports/ at the root of the
+# package, as sqlite3-ruby and the quic gem do, rather than under the build
+# directory: there it would be in tmp/, which rake clobber removes, and CI
+# could not keep it. nghttp3 already installed there is not built again
+# (cook always would), so a change to how it is built needs a new version
+# or ports/ removed.
+PORTS_DIR = File.expand_path(File.join(__dir__, "..", "..", "ports"))
+
 nghttp3 = MiniPortile.new("nghttp3", NGHTTP3_VERSION)
+nghttp3.target = PORTS_DIR
 nghttp3.files = [{
   url: "https://github.com/ngtcp2/nghttp3/releases/download/v#{NGHTTP3_VERSION}/nghttp3-#{NGHTTP3_VERSION}.tar.gz",
   sha256: NGHTTP3_SHA256
@@ -22,7 +31,7 @@ nghttp3.configure_options = [
   "--disable-shared",
   "--with-pic"
 ]
-nghttp3.cook
+nghttp3.cook unless File.exist?(nghttp3.path)
 
 nghttp3.mkmf_config(static: "nghttp3")
 # Without it, nghttp3.h declares the functions for a shared library.

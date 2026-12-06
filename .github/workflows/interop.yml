@@ -24,10 +24,11 @@ jobs:
         with:
           ruby-version: '4.0'
           bundler-cache: true
+      # nghttp3, installed by extconf.rb into ports/ (see main.yml).
       - name: Cache vendored ports
         uses: actions/cache@v6.1.0
         with:
-          path: tmp
+          path: ports
           key: ports-${{ runner.os }}-nghttp3-1.19.0-${{ hashFiles('ext/http3/extconf.rb') }}
       - name: Compile
         run: bundle exec rake compile
