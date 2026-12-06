@@ -1,3 +1,7 @@
 # For available configuration options, see:
 #   https://github.com/standardrb/standard
 ruby_version: 3.4
+# temp/ holds local files git ignores, such as scripts for checks run by
+# hand, which are not this project's code.
+ignore:
+  - "temp/**/*"
