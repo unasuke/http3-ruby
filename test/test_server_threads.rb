@@ -518,7 +518,7 @@ class TestServerThreads < Minitest::Test
     # unreachable, which comes out of the next receive as ECONNREFUSED.
     status = nil
     begin
-      client.pump_until { (status = Process.wait2(@pid, Process::WNOHANG)&.last) }
+      client.pump_until { status = Process.wait2(@pid, Process::WNOHANG)&.last }
     rescue QUIC::Error::Closed, Errno::ECONNREFUSED
       # The server's CONNECTION_CLOSE, or the server gone.
     end

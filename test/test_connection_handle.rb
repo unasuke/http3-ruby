@@ -8,7 +8,7 @@ require "socket"
 # env["http3.connection"], without a server.
 class TestConnectionHandle < Minitest::Test
   # What Connection.info_from reads from a QUIC connection.
-  FakeQUIC = Struct.new(:alpn_protocol, :negotiated_version, :cipher_suite, :remote_address, keyword_init: true)
+  FakeQUIC = Struct.new(:alpn_protocol, :negotiated_version, :cipher_suite, :remote_address)
 
   # Random, so that one connection's key does not tell another's.
   def test_key_is_random_hex
