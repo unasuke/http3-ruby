@@ -19,8 +19,11 @@ case "$TESTCASE" in
 esac
 
 # The simulator's server address. HTTP3::Server serves one address and
-# refuses 0.0.0.0.
-args=(--root /www --bind 193.167.100.100:443 --certificate /certs/cert.pem --private-key /certs/priv.key)
+# refuses 0.0.0.0. QUIC v1 only: the runner fails every test case but v2
+# when a packet has another version, and with the quic gem's defaults the
+# server moves a client that offers v2 (aioquic does) to v2.
+args=(--root /www --bind 193.167.100.100:443 --certificate /certs/cert.pem --private-key /certs/priv.key
+  --quic-versions v1)
 if [ -n "$QLOGDIR" ]; then
   args+=(--qlog-dir "$QLOGDIR")
 fi
