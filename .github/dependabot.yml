@@ -6,3 +6,19 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    # One pull request a month for every action, rather than one each.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  # Bumps the gems in Gemfile.lock alone. The requirements in the gemspec,
+  # which the released gem carries, and in the Gemfile are changed by hand.
+  - package-ecosystem: "bundler"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    versioning-strategy: "lockfile-only"
+    groups:
+      bundler:
+        patterns:
+          - "*"
