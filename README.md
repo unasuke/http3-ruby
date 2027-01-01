@@ -93,6 +93,7 @@ Other options, with their defaults:
 | `refusal_log_interval:` | `60` | Seconds between the `requests_refused` and `responses_timed_out` log lines, which count the requests answered without the application (400, 408, 413, 431, 501, 503) and the responses aborted after `response_timeout:` |
 | `shutdown_timeout:` | `30` | Seconds a graceful stop waits for the requests under way |
 | `qlog_dir:` | `nil` | Directory for one qlog file per connection |
+| `qlog_max_bytes:` | That of `settings:` (64 MiB) | Bytes of one qlog file; past it, the connection goes on without qlog. `nil` for no limit |
 | `transport_params:` | `QUIC::TransportParams.default` | QUIC transport parameters |
 | `settings:` | `QUIC::Settings.default` | QUIC settings (the ALPN is always `h3`) |
 | `logger:` | `Logger.new($stderr)` | Where failures are logged |
@@ -186,10 +187,12 @@ run MyApp
 `qlog_dir:` writes `<qlog_dir>/<connection ID>.sqlog` for every connection,
 for tools such as [qvis](https://qvis.quictools.info/).
 
-Each file is capped at the `qlog_max_bytes` of `settings:`, 64 MiB by
-default; `nil` is no limit. The record that would take a file past it is
+`qlog_max_bytes:` caps each file, at 64 MiB unless given here or in
+`settings:`; `nil` is no limit. The record that would take a file past it is
 dropped with every one after it, so the file ends with the last whole
-record, and the connection goes on without qlog.
+record, and the connection goes on without qlog. Anything but `nil` or an
+Integer from 1 to 2**63 - 1 makes `run`, not `HTTP3::Server.new`, raise
+`ArgumentError`.
 
 ### Rack env
 

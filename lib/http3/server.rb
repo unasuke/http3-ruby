@@ -119,7 +119,12 @@ module HTTP3
     # bind is "host:port" or "[v6]:port", one address; 0.0.0.0 and [::] are
     # refused, since the local address of each path has to be known.
     # certificate_path is a PEM chain, leaf first; private_key_path a PEM key
-    # without passphrase. qlog_dir writes one qlog file per connection.
+    # without passphrase. qlog_dir writes one qlog file per connection, and
+    # qlog_max_bytes caps each of them: an Integer from 1 to 2**63 - 1, or
+    # nil for no limit; left out, it is the one of settings, 64 MiB by
+    # default. Past it, the connection goes on without qlog. A wrong value
+    # raises ArgumentError from #run, when it makes the QUIC::Endpoint, not
+    # here.
     # max_request_body and max_field_section_size (bytes) bound a request's
     # body (413 beyond) and header section (431 beyond). A body over
     # request_body_buffer_size bytes is written to a temporary file in
@@ -149,7 +154,8 @@ module HTTP3
     # requests_refused and responses_timed_out lines (see above). threads
     # is the number of worker threads.
     def initialize(app:, bind:, certificate_path:, private_key_path:, transport_params: nil, settings: nil,
-      qlog_dir: nil, max_connections: 1024, threads: 3, max_request_body: 1_048_576, max_field_section_size: 65_536,
+      qlog_dir: nil, qlog_max_bytes: (settings || QUIC::Settings.default).qlog_max_bytes, max_connections: 1024,
+      threads: 3, max_request_body: 1_048_576, max_field_section_size: 65_536,
       max_connection_request_buffer: 4_194_304, max_total_request_buffer: 67_108_864,
       request_body_buffer_size: 65_536, max_connection_request_spool: 16_777_216,
       max_total_request_spool: 1_073_741_824, max_connection_request_spool_files: 16,
@@ -176,6 +182,7 @@ module HTTP3
       @transport_params = transport_params || QUIC::TransportParams.default
       settings ||= QUIC::Settings.default
       settings = settings.with(qlog_dir: qlog_dir) if qlog_dir
+      settings = settings.with(qlog_max_bytes: qlog_max_bytes)
       settings.check_qlog_dir
       @settings = settings
       @max_connections = max_connections

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "timeout"
 
 # The limits HTTP3::Server puts on requests still coming in and on the
 # response bytes it queues, over every connection, with HTTP3::Server in a
@@ -157,6 +158,31 @@ class TestServerLimits < Minitest::Test
       assert_equal "threads must be a positive Integer (got #{value.inspect})", error.message
     end
     new_server(threads: 1)
+  end
+
+  # Left out, it is settings's, or else quic's default; nil is no limit, not
+  # left out.
+  def test_qlog_max_bytes_goes_into_the_settings
+    settings = QUIC::Settings.default.with(qlog_max_bytes: 8_192)
+    {
+      {} => QUIC::Settings.default.qlog_max_bytes,
+      {qlog_max_bytes: 4_096} => 4_096,
+      {qlog_max_bytes: nil} => nil,
+      {settings: settings} => 8_192,
+      {settings: settings, qlog_max_bytes: 4_096} => 4_096,
+      {settings: settings, qlog_max_bytes: nil} => nil
+    }.each do |options, expected|
+      found = new_server(**options).instance_variable_get(:@settings).qlog_max_bytes
+      assert expected == found, "#{options.keys}: expected #{expected.inspect}, got #{found.inspect}"
+    end
+  end
+
+  # quic checks it, when #run makes the Endpoint. Were the value not handed
+  # on, #run would serve instead of raising, hence the timeout.
+  def test_run_raises_for_a_wrong_qlog_max_bytes
+    server = new_server(qlog_max_bytes: 0)
+    error = assert_raises(ArgumentError) { Timeout.timeout(5) { server.run } }
+    assert_equal "qlog_max_bytes must be a positive Integer or nil (got 0)", error.message
   end
 
   # The 503s within refusal_log_interval (1 second here) of the first make
