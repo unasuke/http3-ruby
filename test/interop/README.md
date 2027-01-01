@@ -176,6 +176,10 @@ every other case uses the hq-interop ALPN, which HTTP3::Server does not
 speak, so it exits 127 (unsupported). It serves QUIC v1 alone, since the
 runner fails every case but `v2` when a packet has another version.
 
+CI runs it against the clients that implement the test case, raiha's among
+them, and the demo shows the results of the runs on main at
+https://quic-ruby.unasuke.dev/interop/.
+
 `run_interop_runner.sh` runs the runner on `quic-interop-runner.yml`, the
 runner's compose with a stand-in for its ns-3 network simulator, which
 passes no packets under rootless podman. The stand-in (`sim/`) forwards
