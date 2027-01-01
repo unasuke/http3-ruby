@@ -186,6 +186,11 @@ run MyApp
 `qlog_dir:` writes `<qlog_dir>/<connection ID>.sqlog` for every connection,
 for tools such as [qvis](https://qvis.quictools.info/).
 
+Each file is capped at the `qlog_max_bytes` of `settings:`, 64 MiB by
+default; `nil` is no limit. The record that would take a file past it is
+dropped with every one after it, so the file ends with the last whole
+record, and the connection goes on without qlog.
+
 ### Rack env
 
 `env["http3.connection"]` is the request's connection, an
@@ -194,7 +199,7 @@ for tools such as [qvis](https://qvis.quictools.info/).
 | Method | Returns |
 | --- | --- |
 | `key` | A random String of its own, 32 hex digits; nothing that goes over the wire |
-| `flush_qlog` | `nil`, once the connection's qlog so far is in its file; does nothing without a qlog, or once the connection has closed |
+| `flush_qlog` | `nil`, once the connection's qlog so far is in its file, or what there is of it if the qlog has stopped (at the `qlog_max_bytes` limit, or a failed write); does nothing without a qlog, or once the connection has closed |
 | `qlog_path` | The absolute path of the connection's qlog file; `nil` without `qlog_dir:`, and once the connection has closed |
 | `info` | `{alpn:, quic_version:, cipher_suite:, remote_address:}`, such as `{alpn: "h3", quic_version: 1, cipher_suite: "TLS_AES_128_GCM_SHA256", remote_address: "203.0.113.5:54321"}`, read anew each time a request of the connection is handed to the application, so that requests under way at once all see the latest, and kept as it last was once the connection has closed; `remote_address` is the client's address on the connection's current path, which a client that moves changes |
 

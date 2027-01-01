@@ -87,8 +87,10 @@ module HTTP3
     end
 
     # Write out the connection's qlog so far, on the thread that drives the
-    # connection, and wait for it. Does nothing without a qlog, and once
-    # the connection has closed. Returns nil.
+    # connection, and wait for it. Once the qlog has stopped, at the
+    # qlog_max_bytes limit or a failed write, there is nothing more to
+    # write. Does nothing without a qlog, and once the connection has
+    # closed. Returns nil.
     def flush_qlog
       flush = @flush
       flush.call if flush && @qlog_path
