@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/interop.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
+        - 'actions/create-github-app-token@v3.5.0'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'ruby/setup-ruby@v1.353.0'
