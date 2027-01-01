@@ -93,6 +93,7 @@ Other options, with their defaults:
 | `refusal_log_interval:` | `60` | Seconds between the `requests_refused` and `responses_timed_out` log lines, which count the requests answered without the application (400, 408, 413, 431, 501, 503) and the responses aborted after `response_timeout:` |
 | `shutdown_timeout:` | `30` | Seconds a graceful stop waits for the requests under way |
 | `qlog_dir:` | `nil` | Directory for one qlog file per connection |
+| `qlog_max_bytes:` | That of `settings:` (64 MiB) | Bytes of one qlog file; past it, the connection goes on without qlog. `nil` for no limit |
 | `transport_params:` | `QUIC::TransportParams.default` | QUIC transport parameters |
 | `settings:` | `QUIC::Settings.default` | QUIC settings (the ALPN is always `h3`) |
 | `logger:` | `Logger.new($stderr)` | Where failures are logged |
@@ -186,6 +187,13 @@ run MyApp
 `qlog_dir:` writes `<qlog_dir>/<connection ID>.sqlog` for every connection,
 for tools such as [qvis](https://qvis.quictools.info/).
 
+`qlog_max_bytes:` caps each file, at 64 MiB unless given here or in
+`settings:`; `nil` is no limit. The record that would take a file past it is
+dropped with every one after it, so the file ends with the last whole
+record, and the connection goes on without qlog. Anything but `nil` or an
+Integer from 1 to 2**63 - 1 makes `run`, not `HTTP3::Server.new`, raise
+`ArgumentError`.
+
 ### Rack env
 
 `env["http3.connection"]` is the request's connection, an
@@ -194,7 +202,7 @@ for tools such as [qvis](https://qvis.quictools.info/).
 | Method | Returns |
 | --- | --- |
 | `key` | A random String of its own, 32 hex digits; nothing that goes over the wire |
-| `flush_qlog` | `nil`, once the connection's qlog so far is in its file; does nothing without a qlog, or once the connection has closed |
+| `flush_qlog` | `nil`, once the connection's qlog so far is in its file, or what there is of it if the qlog has stopped (at the `qlog_max_bytes` limit, or a failed write); does nothing without a qlog, or once the connection has closed |
 | `qlog_path` | The absolute path of the connection's qlog file; `nil` without `qlog_dir:`, and once the connection has closed |
 | `info` | `{alpn:, quic_version:, cipher_suite:, remote_address:}`, such as `{alpn: "h3", quic_version: 1, cipher_suite: "TLS_AES_128_GCM_SHA256", remote_address: "203.0.113.5:54321"}`, read anew each time a request of the connection is handed to the application, so that requests under way at once all see the latest, and kept as it last was once the connection has closed; `remote_address` is the client's address on the connection's current path, which a client that moves changes |
 

@@ -38,8 +38,9 @@ module HTTP3
     def qlog_path: () -> String?
 
     # Writes out the connection's qlog so far, on the thread that drives the
-    # connection, and waits for it. Does nothing without a qlog or once the
-    # connection has closed.
+    # connection, and waits for it. Once the qlog has stopped, at the
+    # qlog_max_bytes limit or a failed write, there is nothing more to
+    # write. Does nothing without a qlog or once the connection has closed.
     def flush_qlog: () -> nil
 
     # Called by the Server, not the application.

@@ -14,6 +14,7 @@ class TestServerConnection < Minitest::Test
   # The options of the tests that need more than the defaults.
   OPTIONS = {
     "test_without_qlog_dir_there_is_no_qlog" => {qlog_dir: nil},
+    "test_qlog_stops_at_qlog_max_bytes" => {qlog_max_bytes: 4_096},
     # Two TERMs sent at once may arrive as one, and the drain would then
     # wait for a response the test no longer reads.
     "test_flush_qlog_while_stopping_returns" => {shutdown_timeout: 1}
@@ -98,6 +99,15 @@ class TestServerConnection < Minitest::Test
     found = answer(connect, "/flush")
     assert_nil found[:path]
     assert_nil found[:result]
+  end
+
+  # Without the limit the qlog would be past 9,000 bytes by the first
+  # flush, so it has stopped by then; the connection goes on.
+  def test_qlog_stops_at_qlog_max_bytes
+    client = connect
+    size = answer(client, "/flush")[:after]
+    assert_includes 1..4_096, size
+    5.times { assert_equal size, answer(client, "/flush")[:after] }
   end
 
   # A handle the application keeps after its connection closed: no qlog

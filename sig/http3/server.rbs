@@ -19,6 +19,7 @@ module HTTP3
       ?transport_params: QUIC::TransportParams?,
       ?settings: QUIC::Settings?,
       ?qlog_dir: (String | _ToPath)?,
+      ?qlog_max_bytes: Integer?,
       ?max_connections: Integer,
       ?threads: Integer,
       ?max_request_body: Integer,
