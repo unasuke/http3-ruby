@@ -92,7 +92,7 @@ class TestServerConnection < Minitest::Test
     records = content.split("\x1e").reject(&:empty?)
     records.each { |record| assert record.end_with?("\n"), "a record does not end with a newline" }
     records = records.map { |record| JSON.parse(record) }
-    assert_equal "JSON-SEQ", records.first["qlog_format"]
+    assert_equal "application/qlog+json-seq", records.first["serialization_format"]
   end
 
   def test_without_qlog_dir_there_is_no_qlog
