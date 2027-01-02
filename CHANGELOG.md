@@ -12,9 +12,12 @@
 - The quic gem 0.0.8 or later is required (was 0.0.7). ([#41](https://github.com/unasuke/http3-ruby/pull/41))
 - The quic gem 0.0.10 or later is required (was 0.0.8). ([#58](https://github.com/unasuke/http3-ruby/pull/58))
 - qlog files follow the current qlog drafts, as ngtcp2 1.27.1 writes them: the header record has `file_schema` and `serialization_format` instead of `qlog_format` and `qlog_version`. ([#58](https://github.com/unasuke/http3-ruby/pull/58))
+- `HTTP3::Nghttp3::Settings.new` starts from nghttp3's defaults, as `Settings.default` does, instead of all zeros. A `max_field_section_size` of 0 allows no header at all, which nghttp3 enforces from 1.20.0 on. ([#59](https://github.com/unasuke/http3-ruby/pull/59))
+- `#shutdown_stream_read` and `#shutdown_stream_write` of `HTTP3::Nghttp3::Connection` raise `InvalidStateError` inside the callbacks of `#read_stream` too, as they do inside the others: nghttp3 does not allow them there from 1.20.0 on. ([#59](https://github.com/unasuke/http3-ruby/pull/59))
 
 ### Fixed
 - Builds where there is no getrandom(2), taking the bytes for nghttp3's rand callback from arc4random_buf(3) instead, and no longer raises `NameError` where Ruby lacks `File::TMPFILE`, making the temporary file for a request body with a random name and unlinking it at once, as on a file system without O_TMPFILE. Both are so on OpenBSD. ([#37](https://github.com/unasuke/http3-ruby/pull/37))
+- `dup` and `clone` of an `HTTP3::Nghttp3::Settings` or `HTTP3::Nghttp3::Callbacks` copy the values set and the blocks registered. The copy used to have neither. ([#59](https://github.com/unasuke/http3-ruby/pull/59))
 
 ## [0.0.5] - 2026-11-07
 
