@@ -9,6 +9,7 @@ require "json"
 # /flush-after-release waits for a byte on another pipe.
 class TestServerConnection < Minitest::Test
   include TestCertificates
+  include TestPostQuantum
   include TestServerProcess
 
   # The options of the tests that need more than the defaults.
@@ -19,6 +20,9 @@ class TestServerConnection < Minitest::Test
     # wait for a response the test no longer reads.
     "test_flush_qlog_while_stopping_returns" => {shutdown_timeout: 1}
   }.freeze
+
+  # The bytes of a server's X25519MLKEM768 key share; an X25519 one has 32.
+  X25519MLKEM768_KEY_SHARE = 1_120
 
   def setup
     @dir = Dir.mktmpdir("http3-connection-")
@@ -76,6 +80,26 @@ class TestServerConnection < Minitest::Test
     assert_equal "127.0.0.1:#{client.local_port}", info[:remote_address]
   end
 
+  # The client offers nothing else. Its ClientHello takes two datagrams.
+  def test_post_quantum_key_exchange
+    require_x25519mlkem768
+    assert_operator server_hello_bytes(:x25519mlkem768), :>, X25519MLKEM768_KEY_SHARE
+  end
+
+  # A ClientHello in one datagram. Where OpenSSL has X25519MLKEM768, the
+  # other tests' clients offer it, and their ClientHello takes two.
+  def test_classic_key_exchange
+    assert_operator server_hello_bytes(:x25519), :<, X25519MLKEM768_KEY_SHARE
+  end
+
+  # The client sends a key share for X25519 only, and the server, which
+  # prefers X25519MLKEM768, asks for one for that. Had it not asked, the
+  # handshake would have ended with X25519.
+  def test_key_exchange_after_a_hello_retry_request
+    require_x25519mlkem768
+    assert_operator server_hello_bytes(:x25519, :x25519mlkem768), :>, X25519MLKEM768_KEY_SHARE
+  end
+
   # flush_qlog on a worker writes out what the qlog had buffered, whole
   # records that read as JSON-SEQ up to the last "\n".
   def test_flush_qlog_from_a_worker
@@ -86,8 +110,7 @@ class TestServerConnection < Minitest::Test
     # buffer is buffered once the buffer is written out.
     assert_operator found[:after], :>, found[:before]
 
-    content = File.binread(found[:path])
-    content = content.byteslice(0, content.rindex("\n") + 1)
+    content = read_qlog(found[:path])
     assert_operator content.bytesize, :>=, found[:after]
     records = content.split("\x1e").reject(&:empty?)
     records.each { |record| assert record.end_with?("\n"), "a record does not end with a newline" }
@@ -204,8 +227,33 @@ class TestServerConnection < Minitest::Test
     end
   end
 
-  def connect
-    H3TestClient::QuicTransport.connect(@port, ca_file: credentials.ca_file).tap { |client| @clients << client }
+  # settings are QUIC::Settings fields of the client.
+  def connect(**settings)
+    H3TestClient::QuicTransport.connect(@port, ca_file: credentials.ca_file, **settings)
+      .tap { |client| @clients << client }
+  end
+
+  # Have the server answer a client that offers key_exchanges, in this
+  # order, and return how many bytes of TLS the server sent in Initial
+  # packets: its ServerHello, which has its key share, and the
+  # HelloRetryRequest before it if it sent one (under 100 bytes).
+  def server_hello_bytes(*key_exchanges)
+    client = connect(key_exchanges: key_exchanges)
+    info = answer(client, "/handle")[:info]
+    assert_equal "h3", info[:alpn]
+    assert_equal "TLS_AES_128_GCM_SHA256", info[:cipher_suite]
+
+    records = read_qlog(answer(client, "/flush")[:path]).split("\x1e").reject(&:empty?).map { |record| JSON.parse(record) }
+    sent = records.select { |record| record["name"] == "quic:packet_sent" }.map { |record| record["data"] }
+    initial = sent.select { |packet| packet["header"]["packet_type"] == "initial" }
+    crypto = initial.flat_map { |packet| packet["frames"] }.select { |frame| frame["frame_type"] == "crypto" }
+    crypto.map { |frame| frame["offset"] + frame["raw"]["length"] }.max
+  end
+
+  # The qlog at path, up to the end of its last whole record.
+  def read_qlog(path)
+    content = File.binread(path)
+    content.byteslice(0, content.rindex("\n") + 1)
   end
 
   # What the application found for path, on client.

@@ -90,3 +90,20 @@ module TestServerProcess
     File.read("/proc/#{pid}/status")[/^VmRSS:\s+(\d+)/, 1].to_i
   end
 end
+
+# The tests of the post-quantum key exchange, which needs OpenSSL 3.5 or
+# later.
+module TestPostQuantum
+  # Skip the test unless X25519MLKEM768 can be used here: a client told to
+  # offer it raises otherwise. CI sets HTTP3_TEST_REQUIRE_PQ=1, so that a
+  # change of its OpenSSL does not turn these tests off unnoticed.
+  def require_x25519mlkem768
+    settings = QUIC::Settings.default.with(alpn: ["h3"], key_exchanges: [:x25519mlkem768])
+    begin
+      QUIC::Connection::Client.new(host: "127.0.0.1", port: 443, address_family: :inet, settings: settings)
+    rescue ArgumentError => error
+      flunk "HTTP3_TEST_REQUIRE_PQ is set, but #{error.message}" if ENV["HTTP3_TEST_REQUIRE_PQ"] == "1"
+      skip error.message
+    end
+  end
+end

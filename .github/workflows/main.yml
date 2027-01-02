@@ -41,6 +41,10 @@ jobs:
           key: ports-${{ runner.os }}-nghttp3-1.19.0-${{ hashFiles('ext/http3/extconf.rb') }}
       - name: Run the default task
         run: bundle exec rake
+        env:
+          # Fail the X25519MLKEM768 tests, rather than skip them, when the
+          # runner's OpenSSL cannot run them.
+          HTTP3_TEST_REQUIRE_PQ: "1"
 
   dispatch-demo:
     needs: build
