@@ -37,6 +37,12 @@ builds C code, so it needs a C compiler, pkg-config and the OpenSSL
 development package (`build-essential pkg-config libssl-dev` on Debian and
 Ubuntu).
 
+With OpenSSL 3.5 or later, both when the quic gem is built and when it runs,
+the server also accepts the post-quantum key exchange X25519MLKEM768. There
+is nothing to set. A client that offers it but sends a key share only for
+another key exchange is asked for one with a HelloRetryRequest, which costs a
+round trip.
+
 ```bash
 bundle add http3
 ```

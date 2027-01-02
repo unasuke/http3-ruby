@@ -7,7 +7,7 @@
 # does not have the Ruby http3 needs.
 FROM martenseemann/quic-network-simulator-endpoint:latest AS endpoint
 
-FROM ruby:4.0-bookworm
+FROM ruby:4.0-trixie
 RUN apt-get update \
   && apt-get install -y --no-install-recommends autoconf automake libtool pkg-config iproute2 ethtool net-tools \
   && rm -rf /var/lib/apt/lists/*
