@@ -88,6 +88,19 @@ static VALUE callbacks_alloc(VALUE klass) {
  */
 static VALUE rb_nghttp3_callbacks_initialize(VALUE self) { return self; }
 
+/* For #dup and #clone: Ruby does not copy what is in the C struct. The type
+ * is not WB_PROTECTED, so storing the blocks needs no write barrier. */
+static VALUE rb_nghttp3_callbacks_initialize_copy(VALUE self, VALUE other) {
+  CallbacksObj *obj, *original;
+  if (!OBJ_INIT_COPY(self, other)) {
+    return self;
+  }
+  TypedData_Get_Struct(self, CallbacksObj, &callbacks_data_type, obj);
+  TypedData_Get_Struct(other, CallbacksObj, &callbacks_data_type, original);
+  *obj = *original;
+  return self;
+}
+
 /* Callback setters - each takes a block and stores it */
 
 /*
@@ -584,6 +597,8 @@ void Init_nghttp3_callbacks(void) {
 
   rb_define_method(rb_cNghttp3Callbacks, "initialize",
                    rb_nghttp3_callbacks_initialize, 0);
+  rb_define_method(rb_cNghttp3Callbacks, "initialize_copy",
+                   rb_nghttp3_callbacks_initialize_copy, 1);
 
   /* Callback setters */
   rb_define_method(rb_cNghttp3Callbacks, "on_acked_stream_data",

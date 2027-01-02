@@ -27,6 +27,20 @@ class TestNghttp3Settings < Minitest::Test
     assert_equal false, settings.enable_connect_protocol
   end
 
+  # dup and clone take the values along, and the copy is a Settings of its
+  # own.
+  def test_settings_copies_have_the_values
+    settings = HTTP3::Nghttp3::Settings.new
+    settings.max_field_section_size = 16384
+    settings.qpack_blocked_streams = 100
+    [settings.dup, settings.clone].each do |copy|
+      assert_equal 16384, copy.max_field_section_size
+      assert_equal 100, copy.qpack_blocked_streams
+      copy.max_field_section_size = 1
+      assert_equal 16384, settings.max_field_section_size
+    end
+  end
+
   def test_settings_max_field_section_size_getter_and_setter
     settings = HTTP3::Nghttp3::Settings.new
     settings.max_field_section_size = 16384
