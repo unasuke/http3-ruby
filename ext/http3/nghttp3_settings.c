@@ -25,7 +25,7 @@ static VALUE settings_alloc(VALUE klass) {
   SettingsObj *obj;
   VALUE self =
       TypedData_Make_Struct(klass, SettingsObj, &settings_data_type, obj);
-  memset(&obj->settings, 0, sizeof(nghttp3_settings));
+  nghttp3_settings_default(&obj->settings);
   return self;
 }
 
@@ -42,22 +42,31 @@ nghttp3_settings *nghttp3_rb_get_settings(VALUE rb_settings) {
  * call-seq:
  *   Settings.new -> Settings
  *
- * Creates a new Settings object with all values set to zero.
+ * Creates a new Settings object with nghttp3's default values.
  */
 static VALUE rb_nghttp3_settings_initialize(VALUE self) { return self; }
+
+/* For #dup and #clone: Ruby does not copy what is in the C struct. */
+static VALUE rb_nghttp3_settings_initialize_copy(VALUE self, VALUE other) {
+  SettingsObj *obj, *original;
+  if (!OBJ_INIT_COPY(self, other)) {
+    return self;
+  }
+  TypedData_Get_Struct(self, SettingsObj, &settings_data_type, obj);
+  TypedData_Get_Struct(other, SettingsObj, &settings_data_type, original);
+  obj->settings = original->settings;
+  return self;
+}
 
 /*
  * call-seq:
  *   Settings.default -> Settings
  *
- * Creates a new Settings object with default values from nghttp3.
+ * Creates a new Settings object with nghttp3's default values, as
+ * Settings.new does.
  */
 static VALUE rb_nghttp3_settings_default(VALUE klass) {
-  VALUE self = settings_alloc(klass);
-  SettingsObj *obj;
-  TypedData_Get_Struct(self, SettingsObj, &settings_data_type, obj);
-  nghttp3_settings_default(&obj->settings);
-  return self;
+  return settings_alloc(klass);
 }
 
 /* Settings getters */
@@ -153,6 +162,8 @@ void Init_nghttp3_settings(void) {
   rb_define_alloc_func(rb_cNghttp3Settings, settings_alloc);
   rb_define_method(rb_cNghttp3Settings, "initialize",
                    rb_nghttp3_settings_initialize, 0);
+  rb_define_method(rb_cNghttp3Settings, "initialize_copy",
+                   rb_nghttp3_settings_initialize_copy, 1);
   rb_define_singleton_method(rb_cNghttp3Settings, "default",
                              rb_nghttp3_settings_default, 0);
 

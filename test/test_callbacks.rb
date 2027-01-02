@@ -185,11 +185,47 @@ class TestNghttp3Callbacks < Minitest::Test
     server&.close
   end
 
+  # dup and clone take the blocks along, and a block set on the copy is not
+  # the original's.
+  def test_copies_have_the_blocks
+    called = []
+    callbacks = HTTP3::Nghttp3::Callbacks.new.on_begin_headers { |_stream_id| called << :original }
+    receive_request(callbacks.dup)
+    receive_request(callbacks.clone)
+    assert_equal [:original, :original], called
+
+    called.clear
+    receive_request(callbacks.dup.on_begin_headers { |_stream_id| called << :copy })
+    receive_request(callbacks)
+    assert_equal [:copy, :original], called
+  end
+
   def test_connection_without_callbacks_still_works
     # Ensure backward compatibility - nil callbacks should work
     conn = HTTP3::Nghttp3::Connection.client_new
     assert_kind_of HTTP3::Nghttp3::Connection, conn
   ensure
     conn&.close
+  end
+
+  private
+
+  # Have a server with callbacks read a request.
+  def receive_request(callbacks)
+    server = HTTP3::Nghttp3::Connection.server_new(nil, callbacks)
+    server.bind_control_stream(3)
+    server.bind_qpack_streams(7, 11)
+    client = HTTP3::Nghttp3::Connection.client_new
+    client.bind_control_stream(2)
+    client.bind_qpack_streams(6, 10)
+    client.submit_request(0, {":method" => "GET", ":scheme" => "https", ":authority" => "a", ":path" => "/"}
+      .map { |name, value| HTTP3::Nghttp3::NV.new(name, value) })
+    while (out = client.writev_stream)
+      server.read_stream(out[:stream_id], out[:data], fin: out[:fin])
+      client.add_write_offset(out[:stream_id], out[:data].bytesize)
+    end
+  ensure
+    client&.close
+    server&.close
   end
 end

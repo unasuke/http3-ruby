@@ -247,11 +247,10 @@ raises instead of crashing the process or reaching freed memory:
 - A callback (a `Callbacks` block or a body block) runs while nghttp3 is in
   the middle of a call. Inside the callbacks of `read_stream`, it may call
   `submit_*`, `resume_stream`, `block_stream`, `unblock_stream`,
-  `shutdown_stream_read`, `shutdown_stream_write`, `submit_shutdown_notice`,
-  `shutdown`, `set_max_client_streams_bidi` and `stream_writable?` on the
-  same connection. `close`, `read_stream`, `writev_stream` and the rest
-  raise `InvalidStateError` there, and inside any other callback every call
-  into nghttp3 does.
+  `submit_shutdown_notice`, `shutdown`, `set_max_client_streams_bidi` and
+  `stream_writable?` on the same connection. `close`, `read_stream`,
+  `writev_stream` and the rest raise `InvalidStateError` there, and inside
+  any other callback every call into nghttp3 does.
 - Once nghttp3 reports a connection error, only `#close` can be called; the
   rest raise `InvalidStateError`.
 - `NV_FLAG_NO_COPY_NAME` and `NV_FLAG_NO_COPY_VALUE` are ignored: names and
