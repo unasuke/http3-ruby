@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.0.6] - 2027-01-02
 
 ### Added
 - `env["http3.connection"]`, an `HTTP3::Connection`, the handle of the request's connection, the same object for every request of a connection, with the methods of raiha's `raiha.connection`: `key`, 32 random hex digits, nothing that goes over the wire; `flush_qlog`, which has the connection's qlog so far written out by the thread that drives the connections, and waits for it; `qlog_path`, the absolute path of the connection's qlog file, `nil` without `qlog_dir`; and `info`, `{alpn:, quic_version:, cipher_suite:, remote_address:}`, read anew each time a request of the connection is handed to the application, `remote_address` being the client's address on the connection's current path, an IPv4-mapped one written as IPv4. Once the connection has closed, `qlog_path` is `nil`, `flush_qlog` does nothing, and the handle no longer holds the connection. `inspect` shows only the key. A `flush_qlog` under way when the server stops returns at once, without a time limit. ([#41](https://github.com/unasuke/http3-ruby/pull/41))
@@ -9,6 +9,7 @@
 ### Changed
 - The quic gem 0.0.7 or later is required (was 0.0.6). ([#35](https://github.com/unasuke/http3-ruby/pull/35))
 - The gem no longer declares a minimum Ruby version (was `>= 3.3.0`). It is tested on Ruby 3.4 and 4.0. ([#35](https://github.com/unasuke/http3-ruby/pull/35))
+  - It is now tested on Ruby 4.1 too. ([#55](https://github.com/unasuke/http3-ruby/pull/55))
 - The quic gem 0.0.8 or later is required (was 0.0.7). ([#41](https://github.com/unasuke/http3-ruby/pull/41))
 - The quic gem 0.0.10 or later is required (was 0.0.8). ([#58](https://github.com/unasuke/http3-ruby/pull/58))
 - qlog files follow the current qlog drafts, as ngtcp2 1.27.1 writes them: the header record has `file_schema` and `serialization_format` instead of `qlog_format` and `qlog_version`. ([#58](https://github.com/unasuke/http3-ruby/pull/58))
