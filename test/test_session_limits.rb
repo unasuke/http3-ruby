@@ -17,6 +17,7 @@ class TestSessionLimits < Minitest::Test
   # The request_timeout of the tests that have one; the others hold
   # requests open for as long as they need.
   REQUEST_TIMEOUTS = {
+    "test_headers_over_the_limit_are_let_go_at_once" => 0.2,
     "test_408_once_the_request_has_taken_too_long" => 0.2,
     "test_request_ending_in_time_is_answered" => 2
   }.freeze
@@ -29,8 +30,13 @@ class TestSessionLimits < Minitest::Test
     @sock = UDPSocket.new(Socket::AF_INET)
     @sock.bind("127.0.0.1", 0)
     @stop = false
+    @buffer = HTTP3::Session.shared_buffer(1_000_000)
     # [stream_id, app_error_code] of each Session#abort_stream
     @aborts = Thread::Queue.new
+    # The stream of each on_begin_headers
+    @begun = Thread::Queue.new
+    # [stream_id, status] of each request refused (Session#take_refusals)
+    @refusals = Thread::Queue.new
     @server = Thread.new do
       Thread.current.report_on_exception = false
       serve
@@ -59,12 +65,45 @@ class TestSessionLimits < Minitest::Test
     assert_get_hello
   end
 
-  def test_431_comes_before_the_request_ends
+  # A header section over max_field_section_size gets no response: nghttp3
+  # resets the stream while the request is still coming in, nothing is
+  # refused, and the connection goes on.
+  def test_headers_over_the_limit_reset_the_stream
     id = @client.request(:get, "/hello", headers: {"x-large" => "x" * MAX_FIELD_SECTION_SIZE}, fin: false)
-    @client.pump_until { @client.response(id).finished? }
-    assert_equal 431, @client.response(id).status
-    @client.pump_until { @client.closed?(id) }
+    @client.pump_until { @client.aborted?(id) }
+    assert_nil @client.response(id).status
+    assert_empty @refusals
     assert_get_hello
+  end
+
+  # The client reads nothing, so it neither acknowledges the reset nor
+  # resets its own side, and the stream stays open. What came of the request
+  # is dropped all the same, rather than held until request_timeout has it
+  # refused with 408.
+  def test_headers_over_the_limit_are_let_go_at_once
+    headers = {"x-small" => "x" * (MAX_FIELD_SECTION_SIZE / 2), "x-large" => "x" * MAX_FIELD_SECTION_SIZE}
+    id = @client.request(:get, "/hello", headers: headers, fin: false)
+    @client.flush
+    assert_equal id, @begun.pop(timeout: 5)
+    sleep 0.5
+    assert_empty @refusals
+    assert_equal 0, @buffer.used
+
+    @client.pump_until { @client.aborted?(id) }
+    assert_get_hello
+  end
+
+  # Refused with 503 first, for a field the connection's buffer has no room
+  # for, and then reset, for the next field of the same header section: no
+  # answer is tried on the stream.
+  def test_headers_over_the_limit_after_a_503
+    @client.request(:post, "/echo", body: "x" * MAX_REQUEST_BODY, fin: false)
+    # All of the body has come, besides the four header fields.
+    @client.pump_until { @buffer.used > MAX_REQUEST_BODY + 4 * HTTP3::Session::FIELD_OVERHEAD }
+    id = @client.request(:get, "/hello", headers: {"x-a" => "a" * 750, "x-b" => "a" * 300}, fin: false)
+    @client.pump_until { @client.aborted?(id) }
+    assert_nil @client.response(id).status
+    assert_empty @refusals
   end
 
   # A body within the limit waits for its FIN and then reaches the
@@ -196,7 +235,7 @@ class TestSessionLimits < Minitest::Test
     )
     session = HTTP3::Session.attach(
       conn, max_request_body: MAX_REQUEST_BODY, max_field_section_size: MAX_FIELD_SECTION_SIZE,
-      max_connection_request_buffer: MAX_CONNECTION_REQUEST_BUFFER, shared_buffer: HTTP3::Session.shared_buffer(1_000_000),
+      max_connection_request_buffer: MAX_CONNECTION_REQUEST_BUFFER, shared_buffer: @buffer,
       request_timeout: @request_timeout
     )
     aborts = @aborts
@@ -204,10 +243,18 @@ class TestSessionLimits < Minitest::Test
       aborts << [id, code]
       super(id, code)
     end
+    begun = @begun
+    session.define_singleton_method(:on_begin_headers) do |id|
+      super(id)
+      begun << id
+    end
     until @stop
       conn.pump_once(timeout: 0.002)
       session.expire_requests(Process.clock_gettime(Process::CLOCK_MONOTONIC))
-      session.take_refusals.each { |request, status| session.respond(request, response_to(request, status)) }
+      session.take_refusals.each do |request, status|
+        @refusals << [request.stream_id, status]
+        session.respond(request, response_to(request, status))
+      end
       while (request = session.next_request)
         session.respond(request, response_to(request, nil))
         # The body has what it needs of the request.

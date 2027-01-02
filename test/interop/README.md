@@ -52,9 +52,9 @@ h3i 127.0.0.1:4433 --no-verify
 ```
 
 Things worth checking: a header section over `max_field_section_size`
-(64 KiB) gets 431, a body over `max_request_body` (1 MiB) gets 413, and a
-protocol error closes only that connection (the server logs
-`connection_error` and keeps serving).
+(64 KiB) has its stream reset with H3_EXCESSIVE_LOAD, a body over
+`max_request_body` (1 MiB) gets 413, and a protocol error closes only that
+connection (the server logs `connection_error` and keeps serving).
 
 ## Requests held open
 

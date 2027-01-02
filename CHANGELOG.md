@@ -14,6 +14,9 @@
 - qlog files follow the current qlog drafts, as ngtcp2 1.27.1 writes them: the header record has `file_schema` and `serialization_format` instead of `qlog_format` and `qlog_version`. ([#58](https://github.com/unasuke/http3-ruby/pull/58))
 - `HTTP3::Nghttp3::Settings.new` starts from nghttp3's defaults, as `Settings.default` does, instead of all zeros. A `max_field_section_size` of 0 allows no header at all, which nghttp3 enforces from 1.20.0 on. ([#59](https://github.com/unasuke/http3-ruby/pull/59))
 - `#shutdown_stream_read` and `#shutdown_stream_write` of `HTTP3::Nghttp3::Connection` raise `InvalidStateError` inside the callbacks of `#read_stream` too, as they do inside the others: nghttp3 does not allow them there from 1.20.0 on. ([#59](https://github.com/unasuke/http3-ruby/pull/59))
+- nghttp3 is now built from 1.20.0 (was 1.19.0). ([#60](https://github.com/unasuke/http3-ruby/pull/60))
+- A request whose header section is over `max_field_section_size` is no longer answered with 431: nghttp3 1.20.0 enforces the limit itself, and resets the stream with H3_EXCESSIVE_LOAD. The connection goes on. Such requests are no longer counted in the `requests_refused` log lines. Trailers over the limit, which were ignored before, reset the stream too. ([#60](https://github.com/unasuke/http3-ruby/pull/60))
+- nghttp3 1.20.0 counts more of what a misbehaving client does, header sections over the limit among them, and closes the connection with H3_EXCESSIVE_LOAD when there is too much of it. ([#60](https://github.com/unasuke/http3-ruby/pull/60))
 
 ### Fixed
 - Builds where there is no getrandom(2), taking the bytes for nghttp3's rand callback from arc4random_buf(3) instead, and no longer raises `NameError` where Ruby lacks `File::TMPFILE`, making the temporary file for a request body with a random name and unlinking it at once, as on a file system without O_TMPFILE. Both are so on OpenBSD. ([#37](https://github.com/unasuke/http3-ruby/pull/37))

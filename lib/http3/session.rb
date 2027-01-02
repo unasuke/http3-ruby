@@ -24,7 +24,8 @@ module HTTP3
     Outgoing = Struct.new(:request, :body, :done)
 
     # What a field counts for besides its name and value, as RFC 9114
-    # section 4.2.2 counts it, and as the C part does for 431.
+    # section 4.2.2 counts it, and as nghttp3 does for
+    # max_field_section_size.
     FIELD_OVERHEAD = 32
 
     # What #next_chunk returns at the end of a body.
@@ -67,26 +68,26 @@ module HTTP3
     private_constant :Spool
 
     # Take over quic_conn's streams. A request body over max_request_body
-    # bytes is answered with 413, a header section over
-    # max_field_section_size bytes (RFC 9114 section 4.2.2) with 431, as
-    # soon as the request passes the limit; the rest of it is not read.
+    # bytes is answered with 413, as soon as it passes the limit; the rest
+    # of it is not read. A request whose header section or trailers are over
+    # max_field_section_size bytes (RFC 9114 section 4.2.2) gets no
+    # response: nghttp3 resets its stream with H3_EXCESSIVE_LOAD.
     #
     # A request body is kept in memory up to request_body_buffer_size
     # bytes; past that, all of it goes to a temporary file
     # (Session.spool_file).
     #
     # The requests may hold max_connection_request_buffer bytes of memory in
-    # all, header fields counted as for 431 and bodies by their bytes, and
-    # those of every Session given the same shared_buffer
+    # all, header fields counted as for max_field_section_size and bodies by
+    # their bytes, and those of every Session given the same shared_buffer
     # (Session.shared_buffer) its limit. Their temporary files may hold
     # max_connection_request_spool bytes, and be
     # max_connection_request_spool_files many, and those of every Session
     # given the same shared_spool (Session.shared_spool) its limits. A
     # request counts until its stream closes, or, once handed out
     # (#next_request), until #finish, though its stream or connection has
-    # gone. A request that would pass any of
-    # these limits, or whose file cannot be made or written, is answered
-    # with 503.
+    # gone. A request that would pass any of these limits, or whose file
+    # cannot be made or written, is answered with 503.
     #
     # A request not received in full within request_timeout seconds of the
     # start of its headers is answered with 408, and one not handed out
@@ -151,7 +152,7 @@ module HTTP3
     end
 
     # The requests refused since the last call, each as [request, status]:
-    # the status (408, 413, 431, 503) to answer it with directly. A request
+    # the status (408, 413, 503) to answer it with directly. A request
     # comes out as soon as it is refused, before the rest of it has arrived,
     # with neither headers nor body.
     def take_refusals
@@ -184,7 +185,8 @@ module HTTP3
 
     # True while the request on stream_id can still be answered: its stream
     # is open, the client has neither reset it nor asked for no more of it
-    # (STOP_SENDING), it has not been refused, and it has not been answered.
+    # (STOP_SENDING), nghttp3 has not reset it (#on_abort), it has not been
+    # refused, and it has not been answered.
     def answerable?(stream_id)
       @open.key?(stream_id) && !@reset[stream_id] && !@stopped[stream_id] && !@rejected[stream_id] &&
         !@answered[stream_id]
@@ -386,13 +388,6 @@ module HTTP3
       (name.start_with?(":") ? request.pseudo : request.fields) << [name, value]
     end
 
-    def on_fields_too_large(id)
-      request = @incoming[id] or return
-      return if @rejected[id]
-
-      reject(id, request, 431)
-    end
-
     def on_end_headers(id)
     end
 
@@ -460,6 +455,17 @@ module HTTP3
       @incomplete << id
     end
 
+    # nghttp3 reset the stream, in both directions, and reads no more of it:
+    # the request's header section or trailers went over
+    # max_field_section_size. The request is no longer #answerable?: it is
+    # dropped with what it held, and one refused is not answered. A request
+    # that came after our GOAWAY gets here too, without an
+    # #on_begin_headers, and there is nothing to drop. Inside a callback, so
+    # it calls no C.
+    def on_abort(id)
+      give_up(id)
+    end
+
     # The client asked for no more of the response (STOP_SENDING). The C
     # part has stopped sending it and reading the rest of the request, and
     # the request is no longer #answerable?: one waiting to be handed out, or
@@ -467,22 +473,14 @@ module HTTP3
     # answered. A response being sent stops: a Body::Pipe is cancelled, so
     # that its writer gets StreamClosed. Inside a callback, so it calls no C.
     def on_stop_sending(id)
-      return unless @open.key?(id)
-
-      @stopped[id] = true
-      @refused.reject! { |request, _| request.stream_id == id }
+      give_up(id)
       if (out = @outgoing[id])
         out.done = true
         out.body.cancel if out.body.is_a?(Body::Pipe)
       end
-      if (waiting = take_waiting(id))
-        close_input(waiting.input)
-        release_budget(id)
-      elsif (request = @incoming[id]) && !@rejected[id]
-        @incoming.delete(id)
-        close_input(request.body)
-        release_budget(id)
-      end
+      waiting = take_waiting(id) or return
+      close_input(waiting.input)
+      release_budget(id)
     end
 
     private
@@ -514,7 +512,7 @@ module HTTP3
       # stream_id => true for a stream the client has reset
       @reset = {}
       # stream_id => true for a stream the client asked for no more of
-      # (STOP_SENDING)
+      # (STOP_SENDING), or nghttp3 reset (#on_abort)
       @stopped = {}
       @rejected = {}
       @answered = {}
@@ -522,6 +520,20 @@ module HTTP3
       # The requests the client reset once they had come in full, while they
       # waited to be handed out or before they were answered
       @cancelled = []
+    end
+
+    # The request on id can no longer be answered: one still coming in is
+    # dropped with what it held, and one refused is not answered.
+    def give_up(id)
+      return unless @open.key?(id)
+
+      @stopped[id] = true
+      @refused.reject! { |request, _| request.stream_id == id }
+      return if @rejected[id]
+
+      request = @incoming.delete(id) or return
+      close_input(request.body)
+      release_budget(id)
     end
 
     # Count n more bytes for the request on id, if the budget has room.
@@ -637,7 +649,7 @@ module HTTP3
     # on: what has come of it is dropped, with the bytes it held, and
     # #respond stops reading the rest. Its Incoming stays in @incoming,
     # emptied, until the stream closes, and the callbacks still to come for
-    # it are ignored. 431 may come before all of the pseudo-headers, so the
+    # it are ignored. 503 may come before all of the pseudo-headers, so the
     # request goes out without any headers. A refusal is not logged: only
     # failures are, and a flood of refusals would flood the log.
     def reject(id, request, status)

@@ -758,15 +758,15 @@ class TestServerThreads < Minitest::Test
     client.response(id)
   end
 
-  # Send client a request the server refuses at once (431, its headers
-  # too large), and wait for the answer: by then the server has read what
-  # the client sent before it. The headers are split into fields small
-  # enough for nghttp3 to decode: from 1.18.0, a single field it estimates
-  # over 64 KiB once decoded closes the connection instead.
+  # Send client a request whose stream the server resets at once, its
+  # headers over max_field_section_size, and wait for the reset: by then
+  # the server has read what the client sent before it. The headers are
+  # split into fields small enough for nghttp3 to decode: a single field it
+  # estimates over 64 KiB once decoded closes the connection instead.
   def barrier(client)
     headers = Array.new(4) { |i| ["x-large-#{i}", "x" * 20_000] }.to_h
     id = client.request(:get, "/", headers: headers)
-    client.pump_until { client.response(id).finished? }
+    client.pump_until { client.aborted?(id) }
   end
 
   # Ask for /big-file three times, reading none of it, until the server

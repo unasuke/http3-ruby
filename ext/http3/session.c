@@ -31,15 +31,7 @@
 VALUE rb_cHTTP3Session;
 
 static ID id_on_begin_headers, id_on_header, id_on_end_headers, id_on_data,
-    id_on_end_stream, id_on_fields_too_large, id_on_reset, id_on_stop_sending;
-
-/* What h3_session.field_sizes holds for a request whose header section has
- * gone over max_field_section_size. */
-#define H3_FIELD_SECTION_OVER UINT64_MAX
-
-/* The size RFC 9114 section 4.2.2 counts a field at: its name and value
- * plus 32 bytes. */
-#define H3_FIELD_OVERHEAD 32
+    id_on_end_stream, id_on_abort, id_on_reset, id_on_stop_sending;
 
 /* The largest value a QUIC variable-length integer, such as a SETTINGS
  * value, can hold. */
@@ -93,12 +85,10 @@ typedef struct {
   st_table *streams; /* stream_id => h3_stream * */
   VALUE pending_exc; /* an exception the Ruby part raised in a callback */
   VALUE closed_ids;  /* ids of the streams nghttp3 closed, for #take_closed */
-  /* The largest header section a request may have. nghttp3 only advertises
-   * the limit in SETTINGS; it is enforced here. */
+  /* The largest header section, or trailers, a request may have. nghttp3
+   * advertises the limit in SETTINGS, and resets the stream of a request
+   * that goes over it (h3_reset_stream_cb). */
   uint64_t max_field_section_size;
-  /* stream_id => size of the header section received so far, while the
-   * headers of that request come in */
-  st_table *field_sizes;
   /* When the peer last acknowledged some response body, on any stream
    * (CLOCK_MONOTONIC seconds) */
   double acked_at;
@@ -264,59 +254,7 @@ typedef struct {
 
 static VALUE h3_closed_body(VALUE arg) {
   const h3_closed_arg *a = (const h3_closed_arg *)arg;
-  st_data_t key = (st_data_t)a->id;
-  st_delete(a->s->field_sizes, &key, NULL);
   rb_ary_push(a->s->closed_ids, LL2NUM(a->id));
-  return Qnil;
-}
-
-/* Header sections. The bookkeeping in field_sizes may allocate, so it runs
- * under rb_protect together with the call into Ruby. */
-
-typedef struct {
-  h3_session *s;
-  int64_t id;
-  nghttp3_vec name, value;
-} h3_field_arg;
-
-static VALUE h3_begin_headers_body(VALUE arg) {
-  const h3_field_arg *a = (const h3_field_arg *)arg;
-  st_insert(a->s->field_sizes, (st_data_t)a->id, 0);
-  rb_funcall(a->s->self, id_on_begin_headers, 1, LL2NUM(a->id));
-  return Qnil;
-}
-
-/* Pass the field on, unless the section has grown past
- * max_field_section_size: then tell Ruby once, so that it can answer 431,
- * and drop that field and every later one. */
-static VALUE h3_recv_header_body(VALUE arg) {
-  const h3_field_arg *a = (const h3_field_arg *)arg;
-  h3_session *s = a->s;
-  st_data_t size = 0;
-  st_lookup(s->field_sizes, (st_data_t)a->id, &size);
-  if ((uint64_t)size == H3_FIELD_SECTION_OVER) {
-    return Qnil;
-  }
-  uint64_t total =
-      (uint64_t)size + a->name.len + a->value.len + H3_FIELD_OVERHEAD;
-  if (total > s->max_field_section_size) {
-    st_insert(s->field_sizes, (st_data_t)a->id,
-              (st_data_t)H3_FIELD_SECTION_OVER);
-    rb_funcall(s->self, id_on_fields_too_large, 1, LL2NUM(a->id));
-    return Qnil;
-  }
-  st_insert(s->field_sizes, (st_data_t)a->id, (st_data_t)total);
-  rb_funcall(s->self, id_on_header, 3, LL2NUM(a->id),
-             rb_str_new((const char *)a->name.base, a->name.len),
-             rb_str_new((const char *)a->value.base, a->value.len));
-  return Qnil;
-}
-
-static VALUE h3_end_headers_body(VALUE arg) {
-  const h3_field_arg *a = (const h3_field_arg *)arg;
-  st_data_t key = (st_data_t)a->id;
-  st_delete(a->s->field_sizes, &key, NULL);
-  rb_funcall(a->s->self, id_on_end_headers, 1, LL2NUM(a->id));
   return Qnil;
 }
 
@@ -379,23 +317,21 @@ static int h3_deferred_consume_cb(nghttp3_conn *conn, int64_t id,
 
 static int h3_begin_headers_cb(nghttp3_conn *conn, int64_t id, void *user_data,
                                void *stream_user_data) {
-  h3_field_arg arg = {user_data, id};
-  return h3_protect(user_data, h3_begin_headers_body, (VALUE)&arg);
+  return h3_call_ruby(user_data, id_on_begin_headers, id, 0, NULL);
 }
 
 static int h3_recv_header_cb(nghttp3_conn *conn, int64_t id, int32_t token,
                              nghttp3_rcbuf *name, nghttp3_rcbuf *value,
                              uint8_t flags, void *user_data,
                              void *stream_user_data) {
-  h3_field_arg arg = {user_data, id, nghttp3_rcbuf_get_buf(name),
-                      nghttp3_rcbuf_get_buf(value)};
-  return h3_protect(user_data, h3_recv_header_body, (VALUE)&arg);
+  nghttp3_vec field[] = {nghttp3_rcbuf_get_buf(name),
+                         nghttp3_rcbuf_get_buf(value)};
+  return h3_call_ruby(user_data, id_on_header, id, 2, field);
 }
 
 static int h3_end_headers_cb(nghttp3_conn *conn, int64_t id, int fin,
                              void *user_data, void *stream_user_data) {
-  h3_field_arg arg = {user_data, id};
-  return h3_protect(user_data, h3_end_headers_body, (VALUE)&arg);
+  return h3_call_ruby(user_data, id_on_end_headers, id, 0, NULL);
 }
 
 static int h3_end_stream_cb(nghttp3_conn *conn, int64_t id, void *user_data,
@@ -403,7 +339,7 @@ static int h3_end_stream_cb(nghttp3_conn *conn, int64_t id, void *user_data,
   return h3_call_ruby(user_data, id_on_end_stream, id, 0, NULL);
 }
 
-/* nghttp3 asks the QUIC layer to send STOP_SENDING, or RESET_STREAM. */
+/* nghttp3 asks the QUIC layer to send STOP_SENDING. */
 static int h3_stop_sending_cb(nghttp3_conn *conn, int64_t id,
                               uint64_t app_error_code, void *user_data,
                               void *stream_user_data) {
@@ -413,13 +349,19 @@ static int h3_stop_sending_cb(nghttp3_conn *conn, int64_t id,
              : NGHTTP3_ERR_CALLBACK_FAILURE;
 }
 
+/* The same for RESET_STREAM. nghttp3 has both sent for a request it gives up
+ * on, and reads no more of it: one whose header section or trailers went
+ * over max_field_section_size, or one that came after our GOAWAY, which the
+ * Ruby part has not heard of. The Ruby part lets go of the request
+ * (#on_abort). */
 static int h3_reset_stream_cb(nghttp3_conn *conn, int64_t id,
                               uint64_t app_error_code, void *user_data,
                               void *stream_user_data) {
   h3_session *s = user_data;
-  return http3_quic_api->shutdown_stream_write(s->qc, id, app_error_code) == 0
-             ? 0
-             : NGHTTP3_ERR_CALLBACK_FAILURE;
+  if (http3_quic_api->shutdown_stream_write(s->qc, id, app_error_code) != 0) {
+    return NGHTTP3_ERR_CALLBACK_FAILURE;
+  }
+  return h3_call_ruby(s, id_on_abort, id, 0, NULL);
 }
 
 /* Unpredictable bytes for nghttp3's hardening against misbehaving peers,
@@ -571,7 +513,8 @@ static int h3_handshake_completed(void *ud) {
   nghttp3_conn_set_max_client_streams_bidi(s->h3, max_streams);
   /* Every request #stop_reading gives up on leaves a Stream Cancellation on
    * the QPACK decoder stream, and nghttp3 fails the connection once that
-   * stream holds more than max(this, 100) * 20 bytes. */
+   * stream holds more than max(max_streams, 2000) * 20 bytes. Once
+   * max_streams streams are open, PRIORITY_UPDATE frames make no more. */
   nghttp3_conn_set_max_concurrent_streams(s->h3, (size_t)max_streams);
 
   int64_t ctrl, enc, dec;
@@ -762,9 +705,6 @@ static int h3_recv_stop_sending(void *ud, int64_t id, uint64_t app_error_code) {
                                            NGHTTP3_H3_REQUEST_CANCELLED) != 0) {
     return h3_fail_with(s, NGHTTP3_H3_INTERNAL_ERROR);
   }
-  /* No end_headers will come to drop the count of a section cut short. */
-  st_data_t key = (st_data_t)id;
-  st_delete(s->field_sizes, &key, NULL);
   return h3_call_ruby(s, id_on_stop_sending, id, 0, NULL);
 }
 
@@ -848,9 +788,6 @@ static void h3_session_free(void *ptr) {
   if (s->streams != NULL) {
     st_foreach(s->streams, h3_free_stream_i, 0);
     st_free_table(s->streams);
-  }
-  if (s->field_sizes != NULL) {
-    st_free_table(s->field_sizes);
   }
   xfree(s);
 }
@@ -955,10 +892,10 @@ static void h3_stream_wake(h3_session *s, h3_stream *st) {
  *
  * Take over the streams of quic_conn, a QUIC::Connection::Server no stream
  * has been opened on yet. The nghttp3 connection is made when the
- * handshake completes (at once if it already has). A request whose header
- * section (counted as RFC 9114 section 4.2.2 does) exceeds
- * max_field_section_size gets #on_fields_too_large instead of the rest of
- * its headers.
+ * handshake completes (at once if it already has). nghttp3 resets the
+ * stream of a request whose header section or trailers (counted as RFC 9114
+ * section 4.2.2 does) exceed max_field_section_size, with
+ * H3_EXCESSIVE_LOAD, and the request gets #on_abort instead of the rest.
  */
 static VALUE rb_http3_session_s_attach(VALUE klass, VALUE quic_conn,
                                        VALUE max_field_section_size) {
@@ -978,7 +915,6 @@ static VALUE rb_http3_session_s_attach(VALUE klass, VALUE quic_conn,
   s->closed_ids = Qnil;
   s->max_field_section_size = max_fields;
   s->streams = st_init_numtable();
-  s->field_sizes = st_init_numtable();
   s->closed_ids = rb_ary_new();
 
   int rv = http3_quic_api->set_stream_handler(qc, &h3_handler, s, self);
@@ -1105,9 +1041,6 @@ static VALUE rb_http3_session_stop_reading(VALUE self, VALUE rb_id) {
     rb_raise(rb_eNghttp3Error, "cannot send STOP_SENDING on stream %" PRIsVALUE,
              rb_id);
   }
-  /* No end_headers will come to drop the count of a section cut short. */
-  st_data_t key = (st_data_t)id;
-  st_delete(s->field_sizes, &key, NULL);
   return self;
 }
 
@@ -1365,7 +1298,7 @@ void Init_http3_session(VALUE rb_mHTTP3) {
   id_on_end_headers = rb_intern("on_end_headers");
   id_on_data = rb_intern("on_data");
   id_on_end_stream = rb_intern("on_end_stream");
-  id_on_fields_too_large = rb_intern("on_fields_too_large");
+  id_on_abort = rb_intern("on_abort");
   id_on_reset = rb_intern("on_reset");
   id_on_stop_sending = rb_intern("on_stop_sending");
 
