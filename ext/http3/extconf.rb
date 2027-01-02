@@ -8,8 +8,8 @@ require "mini_portile2"
 # The const getters such as nghttp3_conn_is_stream_writable2 need 1.16.0 or
 # later. nghttp3 depends on nothing but libc, so its version does not have
 # to follow the quic gem's ngtcp2.
-NGHTTP3_VERSION = "1.19.0"
-NGHTTP3_SHA256 = "0dc9a55d38ca04c282524bfecdc5e31d393a4bb430200263dd06a87801a150af"
+NGHTTP3_VERSION = "1.20.0"
+NGHTTP3_SHA256 = "ecc01ef634268eddc7a6e817466aa919cb9b7695606ab2aaf5f19d67da38fdd7"
 
 # mini_portile2 downloads and installs into ports/ at the root of the
 # package, as sqlite3-ruby and the quic gem do, rather than under the build

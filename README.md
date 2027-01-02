@@ -83,7 +83,7 @@ Other options, with their defaults:
 | `max_connections:` | `1024` | Connections at once; more are refused with CONNECTION_REFUSED |
 | `threads:` | `3` | Worker threads that call the application |
 | `max_request_body:` | `1_048_576` | Bytes of request body; more gets 413 |
-| `max_field_section_size:` | `65_536` | Bytes of request headers (RFC 9114 §4.2.2); more gets 431 |
+| `max_field_section_size:` | `65_536` | Bytes of request headers (RFC 9114 §4.2.2); a request with more gets no response, its stream reset with H3_EXCESSIVE_LOAD |
 | `max_connection_request_buffer:` | `4_194_304` | Bytes of memory a connection's requests may hold until the application is done with them (headers counted as RFC 9114 §4.2.2 does, and bodies up to `request_body_buffer_size:`); more gets 503 |
 | `max_total_request_buffer:` | `67_108_864` | The same over all connections; more gets 503 |
 | `request_body_buffer_size:` | `65_536` | Bytes of a request body kept in memory; a longer body goes to a temporary file, all of it |
@@ -96,7 +96,7 @@ Other options, with their defaults:
 | `max_total_send_buffer:` | `67_108_864` | The same over all connections |
 | `request_timeout:` | `30` | Seconds a request may take to come in full, counted from its headers (later gets 408), and then to wait for a worker (later gets 503). `nil` for no limit |
 | `response_timeout:` | `10` | Seconds a response may stall, waiting on its client with nothing it sent acknowledged, before its stream is aborted (H3_REQUEST_CANCELLED). Not a limit on the whole response, which goes on for as long as its client keeps reading. Less than `request_timeout:`; `nil` for no limit |
-| `refusal_log_interval:` | `60` | Seconds between the `requests_refused` and `responses_timed_out` log lines, which count the requests answered without the application (400, 408, 413, 431, 501, 503) and the responses aborted after `response_timeout:` |
+| `refusal_log_interval:` | `60` | Seconds between the `requests_refused` and `responses_timed_out` log lines, which count the requests answered without the application (400, 408, 413, 501, 503) and the responses aborted after `response_timeout:` |
 | `shutdown_timeout:` | `30` | Seconds a graceful stop waits for the requests under way |
 | `qlog_dir:` | `nil` | Directory for one qlog file per connection |
 | `qlog_max_bytes:` | That of `settings:` (64 MiB) | Bytes of one qlog file; past it, the connection goes on without qlog. `nil` for no limit |
@@ -138,9 +138,12 @@ that stop reading keep are freed before the requests waiting for them get
 503. When a body may go to a file, `HTTP3::Server.new` also makes one in
 `Dir.tmpdir`, and raises what that raises.
 
-A request gets 413, 431 or 503 as soon as it passes a limit, without waiting
-for the rest of it, and the server reads no more of it (STOP_SENDING with
-H3_NO_ERROR). The 503 has neither headers nor body.
+A request gets 413 or 503 as soon as it passes a limit, without waiting for
+the rest of it, and the server reads no more of it (STOP_SENDING with
+H3_NO_ERROR). The 503 has neither headers nor body. One whose headers or
+trailers are over `max_field_section_size:` gets no response: nghttp3 resets
+its stream with H3_EXCESSIVE_LOAD, and the connection goes on. These are not
+logged.
 
 A request whose client asks for no more of its response (STOP_SENDING)
 before a worker takes it never reaches the application, and the server

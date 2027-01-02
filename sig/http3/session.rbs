@@ -13,9 +13,10 @@ module HTTP3
     FIELD_OVERHEAD: Integer
 
     # Take over quic_conn's streams. Requests over max_request_body bytes of
-    # body get 413, over max_field_section_size bytes of headers 431, as
-    # soon as they pass the limit; the rest of them is not read. Requests
-    # may hold max_connection_request_buffer bytes, and those of every
+    # body get 413, as soon as they pass the limit; the rest of them is not
+    # read. Those over max_field_section_size bytes of headers, or of
+    # trailers, get no response: nghttp3 resets their stream with
+    # H3_EXCESSIVE_LOAD. Requests may hold max_connection_request_buffer bytes, and those of every
     # Session sharing shared_buffer its limit; more gets 503. One not in
     # full within request_timeout seconds of its headers gets 408, and one
     # not handed out within request_timeout seconds of its end 503
@@ -52,7 +53,7 @@ module HTTP3
     def self._attach: (QUIC::Connection::Server quic_conn, Integer max_field_section_size) -> Session
 
     # The requests refused since the last call, each with the status to
-    # answer it with directly (408, 413, 431, 503). One comes out as soon
+    # answer it with directly (408, 413, 503). One comes out as soon
     # as it is refused, with neither headers nor body.
     def take_refusals: () -> Array[[Request, Integer]]
 
@@ -68,7 +69,8 @@ module HTTP3
 
     # True while the request on stream_id can still be answered: its stream
     # is open, the client has neither reset it nor asked for no more of it
-    # (STOP_SENDING), it has not been refused, and it has not been answered.
+    # (STOP_SENDING), nghttp3 has not reset it (#on_abort), it has not been
+    # refused, and it has not been answered.
     def answerable?: (Integer stream_id) -> bool
 
     # The first exception a temporary file raised since the last call (its
@@ -138,10 +140,13 @@ module HTTP3
     # release_all, raise Nghttp3::InvalidStateError.
     def on_begin_headers: (Integer id) -> void
     def on_header: (Integer id, String name, String value) -> void
-    def on_fields_too_large: (Integer id) -> void
     def on_end_headers: (Integer id) -> void
     def on_data: (Integer id, String bytes) -> void
     def on_end_stream: (Integer id) -> void
+    # nghttp3 reset the stream: the request's headers or trailers went over
+    # max_field_section_size, or it came after our GOAWAY, without an
+    # #on_begin_headers.
+    def on_abort: (Integer id) -> void
     # The client reset its side of the stream.
     def on_reset: (Integer id) -> void
     # The client asked for no more of the response (STOP_SENDING).

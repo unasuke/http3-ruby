@@ -20,7 +20,7 @@ module HTTP3
   # Only failures are logged, one line each: the event, then key=value
   # pairs. Requests are not logged; use Rack::CommonLogger for that. Query
   # strings and header values never appear in the log. Those answered
-  # without the application (400, 408, 413, 431, 501, 503), and the
+  # without the application (400, 408, 413, 501, 503), and the
   # responses aborted after response_timeout, are counted instead:
   # refusal_log_interval seconds after the first of them, and when #run
   # ends, a warn line per status tells how many there were since, such as
@@ -126,7 +126,9 @@ module HTTP3
     # raises ArgumentError from #run, when it makes the QUIC::Endpoint, not
     # here.
     # max_request_body and max_field_section_size (bytes) bound a request's
-    # body (413 beyond) and header section (431 beyond). A body over
+    # body (413 beyond) and header section, or trailers (beyond, nghttp3
+    # resets the stream with H3_EXCESSIVE_LOAD, and nothing is logged). A
+    # body over
     # request_body_buffer_size bytes is written to a temporary file in
     # Dir.tmpdir. max_connection_request_buffer bounds the bytes of memory
     # the requests of a connection hold until the application is done with

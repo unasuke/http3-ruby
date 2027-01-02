@@ -56,7 +56,7 @@ class TestSessionFailures < Minitest::Test
   # coded length, here about 98,000 for 70,000 bytes) is
   # NGHTTP3_ERR_QPACK_HEADER_TOO_LARGE from nghttp3 1.18.0 on: the connection
   # fails, though a header section over max_field_section_size made of
-  # smaller fields gets 431.
+  # smaller fields only has its stream reset.
   def test_a_field_too_large_to_decode
     outcome = serve_in_child do |port|
       client = H3TestClient::QuicTransport.connect(port, ca_file: credentials.ca_file)

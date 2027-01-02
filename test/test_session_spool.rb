@@ -223,6 +223,20 @@ class TestSessionSpool < Minitest::Test
     assert_nil @spool_errors.pop(timeout: 0.2)
   end
 
+  # Trailers over max_field_section_size get no response either: nghttp3
+  # resets the stream, and the body's temporary file is closed.
+  def test_trailers_over_the_limit_reset_the_stream
+    id = @client.request(:post, "/digest", body: "x" * MAX_REQUEST_BODY, fin: false)
+    wait_for_spool_files(1)
+    trailer = HTTP3::Nghttp3::NV.new("x-large", "x" * MAX_FIELD_SECTION_SIZE)
+    @client.client.connection.submit_trailers(id, [trailer])
+    @client.finish(id)
+    @client.pump_until { @client.aborted?(id) }
+    assert_nil @client.response(id).status
+    assert_empty spool_descriptors
+    assert_equal 200, post("/digest", "x" * MAX_REQUEST_BODY).status
+  end
+
   # With max_connection_request_buffer just at the least it may be, a
   # request at both limits gets through: its body is in memory only up to
   # request_body_buffer_size.
