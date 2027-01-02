@@ -25,7 +25,7 @@ static VALUE settings_alloc(VALUE klass) {
   SettingsObj *obj;
   VALUE self =
       TypedData_Make_Struct(klass, SettingsObj, &settings_data_type, obj);
-  memset(&obj->settings, 0, sizeof(nghttp3_settings));
+  nghttp3_settings_default(&obj->settings);
   return self;
 }
 
@@ -42,7 +42,7 @@ nghttp3_settings *nghttp3_rb_get_settings(VALUE rb_settings) {
  * call-seq:
  *   Settings.new -> Settings
  *
- * Creates a new Settings object with all values set to zero.
+ * Creates a new Settings object with nghttp3's default values.
  */
 static VALUE rb_nghttp3_settings_initialize(VALUE self) { return self; }
 
@@ -50,14 +50,11 @@ static VALUE rb_nghttp3_settings_initialize(VALUE self) { return self; }
  * call-seq:
  *   Settings.default -> Settings
  *
- * Creates a new Settings object with default values from nghttp3.
+ * Creates a new Settings object with nghttp3's default values, as
+ * Settings.new does.
  */
 static VALUE rb_nghttp3_settings_default(VALUE klass) {
-  VALUE self = settings_alloc(klass);
-  SettingsObj *obj;
-  TypedData_Get_Struct(self, SettingsObj, &settings_data_type, obj);
-  nghttp3_settings_default(&obj->settings);
-  return self;
+  return settings_alloc(klass);
 }
 
 /* Settings getters */

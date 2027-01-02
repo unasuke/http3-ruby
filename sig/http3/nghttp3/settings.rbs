@@ -1,8 +1,10 @@
 module HTTP3
   module Nghttp3
     class Settings
+      # Has nghttp3's default values, which .new starts from too
       def self.default: () -> Settings
 
+      # Starts from nghttp3's default values
       def initialize: () -> void
 
       def max_field_section_size: () -> Integer

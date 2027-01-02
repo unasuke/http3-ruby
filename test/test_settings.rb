@@ -3,15 +3,16 @@
 require "test_helper"
 
 class TestNghttp3Settings < Minitest::Test
-  def test_settings_new_creates_empty_settings
+  def test_settings_new_has_nghttp3_defaults
     settings = HTTP3::Nghttp3::Settings.new
+    default = HTTP3::Nghttp3::Settings.default
     assert_kind_of HTTP3::Nghttp3::Settings, settings
-    assert_equal 0, settings.max_field_section_size
-    assert_equal 0, settings.qpack_max_dtable_capacity
-    assert_equal 0, settings.qpack_encoder_max_dtable_capacity
-    assert_equal 0, settings.qpack_blocked_streams
-    assert_equal false, settings.enable_connect_protocol
-    assert_equal false, settings.h3_datagram
+    assert_equal default.max_field_section_size, settings.max_field_section_size
+    assert_equal default.qpack_max_dtable_capacity, settings.qpack_max_dtable_capacity
+    assert_equal default.qpack_encoder_max_dtable_capacity, settings.qpack_encoder_max_dtable_capacity
+    assert_equal default.qpack_blocked_streams, settings.qpack_blocked_streams
+    assert_equal default.enable_connect_protocol, settings.enable_connect_protocol
+    assert_equal default.h3_datagram, settings.h3_datagram
   end
 
   def test_settings_default_creates_settings_with_default_values
@@ -19,7 +20,7 @@ class TestNghttp3Settings < Minitest::Test
     assert_kind_of HTTP3::Nghttp3::Settings, settings
 
     # Check default values from nghttp3_settings_default
-    assert_operator settings.max_field_section_size, :>, 0
+    assert_equal 2**62 - 1, settings.max_field_section_size
     assert_equal 0, settings.qpack_max_dtable_capacity
     assert_equal 4096, settings.qpack_encoder_max_dtable_capacity
     assert_equal 0, settings.qpack_blocked_streams
