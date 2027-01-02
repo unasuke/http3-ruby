@@ -831,7 +831,8 @@ static VALUE rb_nghttp3_connection_close_stream(VALUE self, VALUE rb_stream_id,
  * call-seq:
  *   connection.shutdown_stream_write(stream_id) -> self
  *
- * Prevents any further write operations on the stream.
+ * Prevents any further write operations on the stream. It cannot be called
+ * from inside a callback of this connection.
  */
 static VALUE rb_nghttp3_connection_shutdown_stream_write(VALUE self,
                                                          VALUE rb_stream_id) {
@@ -840,7 +841,7 @@ static VALUE rb_nghttp3_connection_shutdown_stream_write(VALUE self,
   int entered;
 
   stream_id = NUM2LL(rb_stream_id);
-  obj = connection_enter(self, 1);
+  obj = connection_enter(self, 0);
 
   entered = obj->entered;
   obj->entered = CONN_IN_OTHER;
@@ -1280,7 +1281,8 @@ static VALUE rb_nghttp3_connection_shutdown(VALUE self) {
  *   connection.shutdown_stream_read(stream_id) -> self
  *
  * Tells the connection that no more data will be read on the stream, so
- * that QPACK stops waiting on it.
+ * that QPACK stops waiting on it. It cannot be called from inside a
+ * callback of this connection.
  */
 static VALUE rb_nghttp3_connection_shutdown_stream_read(VALUE self,
                                                         VALUE rb_stream_id) {
@@ -1289,7 +1291,7 @@ static VALUE rb_nghttp3_connection_shutdown_stream_read(VALUE self,
   int rv, entered;
 
   stream_id = nghttp3_rb_stream_id(rb_stream_id);
-  obj = connection_enter(self, 1);
+  obj = connection_enter(self, 0);
 
   entered = obj->entered;
   obj->entered = CONN_IN_OTHER;

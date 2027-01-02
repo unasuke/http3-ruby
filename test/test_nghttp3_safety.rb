@@ -176,12 +176,14 @@ class TestNghttp3Safety < Minitest::Test
   end
 
   # nghttp3 is still using the connection while it runs a callback: closing
-  # it there, or reading into it again, is refused, and the error comes out
-  # of read_stream as a callback's exception does.
-  def test_close_and_read_stream_are_refused_inside_a_callback
+  # it there, reading into it again, or shutting a stream down is refused,
+  # and the error comes out of read_stream as a callback's exception does.
+  def test_calls_nghttp3_forbids_are_refused_inside_a_callback
     [
       [:close, ->(conn, _stream_id) { conn.close }, :on_begin_headers],
-      [:read_stream, ->(conn, stream_id) { conn.read_stream(stream_id, "") }, :on_recv_header]
+      [:read_stream, ->(conn, stream_id) { conn.read_stream(stream_id, "") }, :on_recv_header],
+      [:shutdown_stream_read, ->(conn, stream_id) { conn.shutdown_stream_read(stream_id) }, :on_begin_headers],
+      [:shutdown_stream_write, ->(conn, stream_id) { conn.shutdown_stream_write(stream_id) }, :on_begin_headers]
     ].each do |name, call, callback|
       server = nil
       callbacks = HTTP3::Nghttp3::Callbacks.new.public_send(callback) { |stream_id, *| call.call(server, stream_id) }
